@@ -175,7 +175,7 @@ export default function ConfiguracionPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-lg font-semibold text-text-primary">Configuración</h1>
+      <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Ajustes</p><h1 className="text-text-primary">Configuración</h1></div>
 
       {error && (
         <div className="rounded-lg border border-negative bg-negative-bg px-4 py-3 text-sm text-negative">
@@ -221,6 +221,20 @@ export default function ConfiguracionPage() {
                   ...cadeteria,
                   costoEmpresaCadete: parseFloat(e.target.value) || 0,
                 })
+              }
+            />
+          </Field>
+          <Field
+            label="Royal gratis: cada cuántos viajes en una noche"
+            hint="Ej.: 10 → con 10 a 19 viajes en una noche el cadete gana 1 Royal simple; con 20 a 29, 2. El costo se suma al de cadetería."
+          >
+            <Input
+              type="number"
+              min={1}
+              step={1}
+              value={cadeteria.viajesPorRoyal}
+              onChange={(e) =>
+                setCadeteria({ ...cadeteria, viajesPorRoyal: parseInt(e.target.value, 10) || 0 })
               }
             />
           </Field>
@@ -360,7 +374,7 @@ export default function ConfiguracionPage() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Producto para consumo de cadete">
+              <Field label="Producto para consumo de cadete (Royal que gana por viajes)">
                 <Select
                   value={productosConsumo.productoConsumoCadete || ''}
                   onChange={(e) =>

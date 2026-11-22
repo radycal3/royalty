@@ -252,11 +252,13 @@ export type DeliverySemana = {
   viajes: number;
   pagosCadetes: number;
   costoEmpresaCadeteria: number;
-  resultado: number;              // envíos cobrados − pagos − costo empresa = margenEnvios − complementoBaseMinima − costoEmpresaCadeteria
+  resultado: number;              // envíos cobrados − pagos − costo empresa − Royals = margenEnvios − complementoBaseMinima − costoEmpresaCadeteria − costoRoyalsCadetes
+  royalsCadetes: number;          // Royals simples ganadas por cadetes (premio por viajes, desde nov-2026)
+  costoRoyalsCadetes: number;     // su costo de ingredientes congelado
   margenEnvios: number;           // envíos cobrados − viajes × valor por viaje (lo que el cliente paga por encima del costo del viaje)
   complementoBaseMinima: number;  // lo pagado de más para llegar a la base mínima en jornadas con pocos viajes
   unidadesCobradasEnPedix: number | null; // viajes deducidos del cargo de envío (null si algún monto no encaja en la tarifa)
-  costoPorViaje: number | null;   // (pagos + costo empresa) / viajes
+  costoPorViaje: number | null;   // (pagos + costo empresa + Royals) / viajes
   envioPromedioCobrado: number | null;
   viajesPorCadeteNoche: number | null;
   jornadasPagadasAlMinimo: number; // jornadas donde el cadete cobró la base mínima (pocos viajes)

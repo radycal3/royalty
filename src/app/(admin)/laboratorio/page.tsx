@@ -10,10 +10,9 @@ export default function LaboratorioPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="flex items-center gap-2 text-xl font-semibold text-text-primary">
-          <FlaskConical className="h-5 w-5 text-brand" /> Laboratorio
-        </h1>
-        <p className="text-sm text-text-muted">Tu analista de negocio y el seguimiento de decisiones.</p>
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Crecimiento · Laboratorio</p>
+        <h1 className="text-text-primary">Tu socio</h1>
+        <p className="mt-2 text-sm text-text-secondary">Tu analista de negocio y el seguimiento de decisiones.</p>
       </div>
 
       <div className="flex gap-1 border-b border-border">
@@ -32,8 +31,8 @@ function TabBtn({ active, onClick, icon, label }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${
-        active ? 'border-brand text-text-primary' : 'border-transparent text-text-muted hover:text-text-secondary'
+      className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+        active ? 'border-gold text-text-primary [&_svg]:text-gold-dark' : 'border-transparent text-text-muted hover:text-text-secondary'
       }`}
     >
       {icon} {label}

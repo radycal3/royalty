@@ -154,7 +154,7 @@ export default function GastosPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Gastos operativos</h1>
+          <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Carga semanal</p><h1 className="text-text-primary">Gastos operativos</h1></div>
           <p className="text-text-muted text-sm mt-1">
             Registrá los gastos de cada período para calcular el beneficio neto.
           </p>

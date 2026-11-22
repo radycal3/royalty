@@ -27,7 +27,7 @@ export default function StockEmpleadoPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-text-primary">Conteo de stock</h1>
+        <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Panel del equipo</p><h1 className="text-text-primary">Conteo de stock</h1></div>
         <p className="text-sm text-text-muted">¿Cuánto quedó al cerrar esta noche?</p>
       </div>
 

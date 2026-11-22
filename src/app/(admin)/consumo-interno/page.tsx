@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
   AlertTriangle,
   X,
+  Crown,
 } from 'lucide-react';
 import {
   SidePanel,
@@ -107,7 +108,7 @@ export default function ConsumoInternoPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Consumo interno</h1>
+          <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Carga semanal</p><h1 className="text-text-primary">Consumo interno</h1></div>
           <p className="text-text-muted text-sm mt-1">
             Registrá la comida consumida por el equipo. Impacta costos, no ventas.
           </p>
@@ -142,25 +143,36 @@ export default function ConsumoInternoPage() {
 
       {/* Resumen */}
       {resumen && loaded && resumen.consumos.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-surface-alt rounded-lg p-4 border border-border">
-            <p className="text-text-muted text-sm mb-1">Consumos</p>
-            <p className="text-xl font-semibold text-text-primary">
-              {resumen.consumos.length}
-            </p>
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-surface rounded-xl p-4 border border-border">
+              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Consumos del equipo</p>
+              <p className="text-2xl font-semibold text-text-primary tabular-nums">
+                {resumen.consumos.filter((c) => c.origen !== 'cadetes').length}
+              </p>
+            </div>
+            <div className="bg-surface rounded-xl p-4 border border-border">
+              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Unidades</p>
+              <p className="text-2xl font-semibold text-text-primary tabular-nums">
+                {resumen.unidadesTotales}
+              </p>
+            </div>
+            <div className="bg-surface rounded-xl p-4 border border-border">
+              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Costo consumo interno</p>
+              <p className="text-2xl font-semibold text-negative tabular-nums">
+                {formatARS(resumen.costoTotalPeriodo)}
+              </p>
+            </div>
           </div>
-          <div className="bg-surface-alt rounded-lg p-4 border border-border">
-            <p className="text-text-muted text-sm mb-1">Unidades</p>
-            <p className="text-xl font-semibold text-text-primary">
-              {resumen.unidadesTotales}
-            </p>
-          </div>
-          <div className="bg-surface-alt rounded-lg p-4 border border-border">
-            <p className="text-text-muted text-sm mb-1">Costo total</p>
-            <p className="text-xl font-semibold text-negative">
-              {formatARS(resumen.costoTotalPeriodo)}
-            </p>
-          </div>
+          {resumen.royalsCadetes > 0 && (
+            <div className="flex items-center gap-3 rounded-xl border border-gold/30 bg-gold-bg px-4 py-3 text-sm">
+              <Crown className="w-4 h-4 text-gold-dark shrink-0" />
+              <span className="text-text-secondary">
+                Además, <strong className="text-text-primary">{resumen.royalsCadetes} Royals de cadetes</strong> ({formatARS(resumen.costoRoyalsCadetes)}).
+                Se generan solas desde Cadetes y en el resultado se cuentan dentro del costo de delivery, no acá.
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -186,9 +198,13 @@ export default function ConsumoInternoPage() {
                     <span className="text-sm font-medium text-text-primary">
                       {formatDate(c.fecha)}
                     </span>
-                    <Badge color="gray">
-                      {c.lineas.length} {c.lineas.length === 1 ? 'producto' : 'productos'}
-                    </Badge>
+                    {c.origen === 'cadetes' ? (
+                      <Badge color="gold">Royals de cadetes · automático</Badge>
+                    ) : (
+                      <Badge color="gray">
+                        {c.lineas.length} {c.lineas.length === 1 ? 'producto' : 'productos'}
+                      </Badge>
+                    )}
                   </div>
                   {c.nota && (
                     <p className="text-text-muted text-sm mt-1">{c.nota}</p>
@@ -198,13 +214,15 @@ export default function ConsumoInternoPage() {
                   <span className="text-sm font-semibold text-negative">
                     {formatARS(c.costo_total)}
                   </span>
-                  <button
-                    onClick={() => handleEliminar(c.id)}
-                    title="Eliminar consumo"
-                    className="p-1.5 rounded-lg text-text-muted hover:text-negative transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {c.origen !== 'cadetes' && (
+                    <button
+                      onClick={() => handleEliminar(c.id)}
+                      title="Eliminar consumo"
+                      className="p-1.5 rounded-lg text-text-muted hover:text-negative hover:bg-negative-bg transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
 

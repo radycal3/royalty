@@ -25,6 +25,8 @@ export type KpisPeriodo = {
   enviosCobrados: number;
   pagosCadetes: number;
   costoBaseCadeteria: number;
+  costoRoyalsCadetes: number; // Royals simples que ganan los cadetes (costo congelado)
+  royalsCadetes: number;      // unidades
   resultadoDelivery: number;
   beneficioNeto: number;
   margenNeto: number;
@@ -201,6 +203,7 @@ export async function calcularKpis(
   const { data: consumoData } = await supabase
     .from('consumo_interno')
     .select(`
+      origen,
       consumo_interno_lineas (
         cantidad,
         costo_unitario_calculado
@@ -209,10 +212,21 @@ export async function calcularKpis(
     .gte('fecha', desde)
     .lte('fecha', hasta);
 
+  // Las Royals que ganan los cadetes (origen 'cadetes', migración 042) se
+  // reclasifican como costo de delivery: no suman a "Consumo interno" sino
+  // que restan dentro de resultadoDelivery. El beneficio neto no cambia.
   let costoConsumoInterno = 0;
+  let costoRoyalsCadetes = 0;
+  let royalsCadetes = 0;
   for (const ci of consumoData || []) {
     for (const l of ci.consumo_interno_lineas || []) {
-      costoConsumoInterno += l.costo_unitario_calculado * l.cantidad;
+      const costo = l.costo_unitario_calculado * l.cantidad;
+      if ((ci as any).origen === 'cadetes') {
+        costoRoyalsCadetes += costo;
+        royalsCadetes += l.cantidad;
+      } else {
+        costoConsumoInterno += costo;
+      }
     }
   }
 
@@ -238,7 +252,8 @@ export async function calcularKpis(
     costoBaseCadeteria += j.costo_empresa_cadete_usado || 0;
   }
 
-  const resultadoDelivery = enviosCobrados - pagosCadetes - costoBaseCadeteria;
+  const resultadoDelivery =
+    enviosCobrados - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes;
 
   const beneficioBruto = ventas - costoIngredientes;
   const gastosTotal = gastosVariables + gastosFijos;
@@ -264,6 +279,8 @@ export async function calcularKpis(
     enviosCobrados,
     pagosCadetes,
     costoBaseCadeteria,
+    costoRoyalsCadetes,
+    royalsCadetes,
     resultadoDelivery,
     beneficioNeto,
     margenNeto: ventas > 0 ? (beneficioNeto / ventas) * 100 : 0,

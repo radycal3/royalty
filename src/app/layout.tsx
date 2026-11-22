@@ -1,9 +1,33 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
+import { Inter, Instrument_Serif } from 'next/font/google'
 import './globals.css'
 
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter',
+  display: 'swap',
+})
+
+const display = Instrument_Serif({
+  subsets: ['latin'],
+  weight: '400',
+  style: ['normal', 'italic'],
+  variable: '--font-display-serif',
+  display: 'swap',
+})
+
 export const metadata: Metadata = {
-  title: 'Royalty Burgers',
-  description: 'Sistema operativo de gestión estratégica',
+  title: {
+    default: 'Royalty Burgers',
+    template: '%s · Royalty',
+  },
+  description: 'Centro de comando de Royalty Burgers',
+}
+
+export const viewport: Viewport = {
+  themeColor: '#12100d',
+  width: 'device-width',
+  initialScale: 1,
 }
 
 export default function RootLayout({
@@ -12,15 +36,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="es">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="es" className={`${inter.variable} ${display.variable}`}>
       <body>{children}</body>
     </html>
   )

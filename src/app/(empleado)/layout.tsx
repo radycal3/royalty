@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
-import { Crown } from 'lucide-react'
 import LogoutButton from '@/components/layout/LogoutButton'
 import EmpleadoNav from '@/components/layout/EmpleadoNav'
+import { Wordmark } from '@/components/layout/Brand'
 
 export default async function EmpleadoLayout({
   children,
@@ -16,21 +16,22 @@ export default async function EmpleadoLayout({
     .eq('id', user?.id)
     .single()
 
+  const nombre: string = usuario?.nombre ?? user?.email ?? ''
+
   return (
-    <div className="min-h-screen bg-surface-alt">
-      <header className="h-14 bg-surface border-b border-border flex items-center justify-between px-6">
-        <div className="flex items-center gap-2.5">
-          <Crown className="w-5 h-5 text-brand" />
-          <span className="text-base font-bold text-text-primary tracking-tight">ROYALTY</span>
-          <span className="text-sm text-text-muted ml-2">Panel Equipo</span>
+    <div className="min-h-screen bg-surface-alt bg-grain">
+      <header className="relative overflow-hidden bg-sidebar">
+        <div className="pointer-events-none absolute -top-20 left-10 h-48 w-48 rounded-full bg-gold/15 blur-3xl" />
+        <div className="relative mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+          <Wordmark sub="Panel del equipo" />
+          <div className="flex items-center gap-4">
+            <span className="hidden text-sm text-white/60 sm:inline">{nombre}</span>
+            <LogoutButton />
+          </div>
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-text-secondary">{usuario?.nombre ?? user?.email}</span>
-          <LogoutButton />
-        </div>
+        <EmpleadoNav />
       </header>
-      <EmpleadoNav />
-      <main className="max-w-4xl mx-auto p-6">{children}</main>
+      <main className="mx-auto max-w-4xl px-4 py-6 sm:p-6 animate-fade-up">{children}</main>
     </div>
   )
 }

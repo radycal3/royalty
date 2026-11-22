@@ -8,6 +8,7 @@ export type ConfigCadeteria = {
   cadeteBaseMinima: number;
   cadeteValorViaje: number;
   costoEmpresaCadete: number;
+  viajesPorRoyal: number; // cada cuántos viajes en una noche se gana una Royal
 };
 
 export type ConfigMeta = {
@@ -74,12 +75,14 @@ export async function obtenerConfigCadeteria(): Promise<ConfigCadeteria> {
     'cadete_base_minima',
     'cadete_valor_viaje',
     'costo_empresa_cadete',
+    'cadete_viajes_por_royal',
   ]);
 
   return {
     cadeteBaseMinima: parseNumero(map.get('cadete_base_minima')),
     cadeteValorViaje: parseNumero(map.get('cadete_valor_viaje')),
     costoEmpresaCadete: parseNumero(map.get('costo_empresa_cadete')),
+    viajesPorRoyal: parseNumero(map.get('cadete_viajes_por_royal')) || 10,
   };
 }
 
@@ -103,8 +106,12 @@ export async function guardarConfigCadeteria(
   ) {
     return { ok: false, mensaje: 'Los valores no pueden ser negativos.' };
   }
+  if (!Number.isInteger(config.viajesPorRoyal) || config.viajesPorRoyal < 1) {
+    return { ok: false, mensaje: 'Los viajes por Royal tienen que ser un número entero mayor a 0.' };
+  }
 
   try {
+    await actualizarClave(supabase, 'cadete_viajes_por_royal', String(config.viajesPorRoyal));
     await actualizarClave(supabase, 'cadete_base_minima', String(config.cadeteBaseMinima));
     await actualizarClave(supabase, 'cadete_valor_viaje', String(config.cadeteValorViaje));
     await actualizarClave(supabase, 'costo_empresa_cadete', String(config.costoEmpresaCadete));

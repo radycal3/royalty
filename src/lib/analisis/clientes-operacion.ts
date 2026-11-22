@@ -282,13 +282,21 @@ export async function construirDelivery(
   desdeVentana: string,
   hastaRef: string
 ): Promise<DeliveryResumen | undefined> {
-  const [{ data: jornadas }, { data: conf }] = await Promise.all([
+  const [{ data: jornadas }, { data: conf }, { data: royalsData }] = await Promise.all([
     admin
       .from('cadetes_jornadas')
       .select('fecha, viajes_realizados, pago_cadete, cadete_base_minima_usada, cadete_valor_viaje_usado, costo_empresa_cadete_usado')
       .gte('fecha', desdeVentana)
       .lte('fecha', hastaRef),
-    admin.from('configuracion').select('clave, valor').in('clave', ['cadete_base_minima', 'cadete_valor_viaje', 'costo_empresa_cadete']),
+    admin.from('configuracion').select('clave, valor').in('clave', ['cadete_base_minima', 'cadete_valor_viaje', 'costo_empresa_cadete', 'cadete_viajes_por_royal']),
+    // Royals simples que ganan los cadetes (migración 042): consumo interno con
+    // origen 'cadetes', una cabecera por noche. Es costo de delivery.
+    admin
+      .from('consumo_interno')
+      .select('fecha, consumo_interno_lineas(cantidad, costo_unitario_calculado)')
+      .eq('origen', 'cadetes')
+      .gte('fecha', desdeVentana)
+      .lte('fecha', hastaRef),
   ]);
   const cfg = new Map((conf || []).map((c: any) => [c.clave, Number(c.valor)]));
   const baseMinima = cfg.get('cadete_base_minima') ?? null;
@@ -308,9 +316,9 @@ export async function construirDelivery(
     if (env > valorRef && conMargen > 0) return conMargen / valorRef;                     // tarifa con margen (ej. 4.500 → 2)
     return null;
   };
-  type Acum = { pedidosEnvio: number; envios: number; unidadesCobradas: number; pedidosSinUnidad: number; cadetes: number; viajes: number; valorViajes: number; pagos: number; complemento: number; empresa: number; alMinimo: number };
+  type Acum = { pedidosEnvio: number; envios: number; unidadesCobradas: number; pedidosSinUnidad: number; cadetes: number; viajes: number; valorViajes: number; pagos: number; complemento: number; empresa: number; alMinimo: number; royals: number; costoRoyals: number };
   const noche = new Map<string, Acum>();
-  const nuevaNoche = (): Acum => ({ pedidosEnvio: 0, envios: 0, unidadesCobradas: 0, pedidosSinUnidad: 0, cadetes: 0, viajes: 0, valorViajes: 0, pagos: 0, complemento: 0, empresa: 0, alMinimo: 0 });
+  const nuevaNoche = (): Acum => ({ pedidosEnvio: 0, envios: 0, unidadesCobradas: 0, pedidosSinUnidad: 0, cadetes: 0, viajes: 0, valorViajes: 0, pagos: 0, complemento: 0, empresa: 0, alMinimo: 0, royals: 0, costoRoyals: 0 });
   const tramos = new Map<number, number>();
   for (const p of pedidos) {
     if (p.fecha < desdeVentana || p.fecha > hastaRef) continue;
@@ -337,6 +345,14 @@ export async function construirDelivery(
     if (valorViajes < (Number((j as any).cadete_base_minima_usada) || 0)) e.alMinimo++;
     noche.set((j as any).fecha, e);
   }
+  for (const r of royalsData || []) {
+    const e = noche.get((r as any).fecha) || nuevaNoche();
+    for (const l of (r as any).consumo_interno_lineas || []) {
+      e.royals += Number(l.cantidad) || 0;
+      e.costoRoyals += (Number(l.costo_unitario_calculado) || 0) * (Number(l.cantidad) || 0);
+    }
+    noche.set((r as any).fecha, e);
+  }
   if (noche.size === 0) return undefined;
 
   // Semanas. Solo noches con jornadas de cadetes cargadas: una noche con envíos
@@ -358,11 +374,13 @@ export async function construirDelivery(
     viajes: a.viajes,
     pagosCadetes: r0(a.pagos),
     costoEmpresaCadeteria: r0(a.empresa),
-    resultado: r0(a.envios - a.pagos - a.empresa),
+    resultado: r0(a.envios - a.pagos - a.empresa - a.costoRoyals),
+    royalsCadetes: a.royals,
+    costoRoyalsCadetes: r0(a.costoRoyals),
     margenEnvios: r0(a.envios - a.valorViajes),
     complementoBaseMinima: r0(a.complemento),
     unidadesCobradasEnPedix: a.pedidosSinUnidad === 0 ? a.unidadesCobradas : null,
-    costoPorViaje: a.viajes > 0 ? r0((a.pagos + a.empresa) / a.viajes) : null,
+    costoPorViaje: a.viajes > 0 ? r0((a.pagos + a.empresa + a.costoRoyals) / a.viajes) : null,
     envioPromedioCobrado: a.pedidosEnvio > 0 ? r0(a.envios / a.pedidosEnvio) : null,
     viajesPorCadeteNoche: a.cadetes > 0 ? r1(a.viajes / a.cadetes) : null,
     jornadasPagadasAlMinimo: a.alMinimo,
@@ -380,7 +398,7 @@ export async function construirDelivery(
       cadetesPromedio: n ? r1(sum('cadetes') / n) : 0,
       viajesPorCadetePromedio: sum('cadetes') > 0 ? r1(sum('viajes') / sum('cadetes')) : null,
       pctJornadasAlMinimo: sum('cadetes') > 0 ? pct(sum('alMinimo'), sum('cadetes')) : null,
-      resultadoPromedio: n ? r0((sum('envios') - sum('pagos') - sum('empresa')) / n) : 0,
+      resultadoPromedio: n ? r0((sum('envios') - sum('pagos') - sum('empresa') - sum('costoRoyals')) / n) : 0,
       margenEnviosPromedio: n ? r0((sum('envios') - sum('valorViajes')) / n) : 0,
       complementoBaseMinimaPromedio: n ? r0(sum('complemento') / n) : 0,
       costoEmpresaPromedio: n ? r0(sum('empresa') / n) : 0,
@@ -399,7 +417,8 @@ export async function construirDelivery(
       'Un "viaje" es una UNIDAD de distancia, no un pedido: un envío simple = 1 viaje, doble = 2, etc. (por eso hay más viajes que pedidos). ' +
       'El cadete cobra max(base mínima, viajes × valor por viaje); el cliente paga en Pedix unidades × valor + un margen chico (ej. 2.500 un simple, 4.500 un doble, con viaje a 2.000). ' +
       'Que el cadete SUPERE la base es bueno: su pago sale de lo que pagan los clientes. La pérdida de delivery se descompone EXACTO en: ' +
-      'resultado = margenEnvios (envíos cobrados − viajes × valor) − complementoBaseMinima (lo que se paga de más para llegar a la base en jornadas flojas) − costoEmpresaCadeteria. ' +
+      'resultado = margenEnvios (envíos cobrados − viajes × valor) − complementoBaseMinima (lo que se paga de más para llegar a la base en jornadas flojas) − costoEmpresaCadeteria − costoRoyalsCadetes. ' +
+      'Premio vigente desde nov-2026: por noche, cada ' + (cfg.get('cadete_viajes_por_royal') ?? 10) + ' viajes completos el cadete gana una Royal simple gratis (costoRoyalsCadetes, a costo de ingredientes congelado). Las semanas anteriores al premio tienen 0. ' +
       'La palanca principal es complementoBaseMinima: cuántos cadetes se ponen por noche frente a la demanda de ese día. ' +
       'unidadesCobradasEnPedix (deducidas del cargo de envío) vs. viajes cargados sirve para detectar viajes que no se cobraron.',
     configuracionActual: {

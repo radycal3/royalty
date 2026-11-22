@@ -17,7 +17,7 @@ export default function ProductosPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-semibold text-text-primary">Productos e Ingredientes</h1>
+        <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Negocio</p><h1 className="text-text-primary">Productos e Ingredientes</h1></div>
         <Tabs
           tabs={[
             { key: 'ingredientes', label: 'Ingredientes' },

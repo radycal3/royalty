@@ -64,7 +64,7 @@ export default function UsuariosPage() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary">Usuarios</h1>
+          <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Negocio</p><h1 className="text-text-primary">Usuarios</h1></div>
           <p className="text-text-muted text-sm mt-1">
             Cuentas de acceso al sistema — {totalActivos} con acceso activo.
           </p>

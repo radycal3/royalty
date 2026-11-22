@@ -92,7 +92,7 @@ export default function ExportarClientesPage() {
       <Toast />
 
       <div>
-        <h1 className="text-lg font-semibold text-text-primary">Exportar clientes para WhatsApp</h1>
+        <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Crecimiento</p><h1 className="text-text-primary">Exportar clientes para WhatsApp</h1></div>
         <p className="mt-1 text-sm text-text-secondary">
           Segmentado por recencia de última compra{datos ? ` al ${datos.fechaCorte}` : ''}. Listo para difusiones de
           WhatsApp Business.

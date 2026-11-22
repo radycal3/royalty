@@ -1,28 +1,120 @@
 @import "tailwindcss";
 
+/* ═══ ROYALTY · sistema visual premium ════════════════════════════════════
+   Paleta: tinta (negro cálido) + marfil + oro. El oro es el acento de marca
+   (la corona); el rojo queda reservado para lo negativo.
+   Los nombres de tokens se mantienen (bg-surface, text-brand, etc.) para que
+   toda la app herede el rediseño sin tocar cada pantalla.
+═══════════════════════════════════════════════════════════════════════════ */
+
 @theme {
-  --color-brand: #e63946;
-  --color-brand-dark: #c1121f;
-  --color-brand-light: #fce4e6;
+  /* Marca (oro profundo — legible como texto sobre blanco) */
+  --color-brand: #8a6a22;
+  --color-brand-dark: #6b511a;
+  --color-brand-light: #f5edd9;
+
+  /* Oro decorativo */
+  --color-gold: #c9a14a;
+  --color-gold-dark: #9a7a30;
+  --color-gold-light: #ecd9a8;
+  --color-gold-bg: #faf5e8;
+
+  /* Tinta */
+  --color-ink: #15120e;
+  --color-ink-soft: #2a2620;
+
+  /* Superficies */
   --color-surface: #ffffff;
-  --color-surface-alt: #f8f9fa;
-  --color-surface-dark: #111318;
-  --color-sidebar: #0f1117;
-  --color-sidebar-hover: #1a1d27;
-  --color-sidebar-active: #252836;
-  --color-text-primary: #111318;
-  --color-text-secondary: #5f6578;
-  --color-text-muted: #9ca3af;
-  --color-text-sidebar: #b0b5c3;
-  --color-border: #e5e7eb;
-  --color-positive: #16a34a;
-  --color-positive-bg: #f0fdf4;
-  --color-negative: #dc2626;
-  --color-negative-bg: #fef2f2;
-  --color-warning: #f59e0b;
-  --color-warning-bg: #fffbeb;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-surface-alt: #f6f4ef;
+  --color-surface-sunken: #efece5;
+  --color-surface-dark: #15120e;
+  --color-sidebar: #12100d;
+  --color-sidebar-hover: #1d1a16;
+  --color-sidebar-active: #29251f;
+
+  /* Texto */
+  --color-text-primary: #1a1714;
+  --color-text-secondary: #5f584e;
+  --color-text-muted: #9b9388;
+  --color-text-sidebar: #a8a195;
+
+  /* Bordes */
+  --color-border: #e7e2d8;
+  --color-border-strong: #d6cfc2;
+
+  /* Semánticos */
+  --color-positive: #15803d;
+  --color-positive-bg: #edf7f0;
+  --color-negative: #c2312b;
+  --color-negative-bg: #fcefee;
+  --color-warning: #b45309;
+  --color-warning-bg: #fdf5e7;
+
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display-serif), "Instrument Serif", ui-serif, Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --shadow-card: 0 1px 2px rgb(21 18 14 / 0.04), 0 1px 1px rgb(21 18 14 / 0.02);
+  --shadow-card-hover: 0 10px 30px -12px rgb(21 18 14 / 0.18), 0 2px 6px -2px rgb(21 18 14 / 0.06);
+  --shadow-pop: 0 24px 60px -20px rgb(21 18 14 / 0.35), 0 6px 18px -8px rgb(21 18 14 / 0.12);
+
+  --ease-royal: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Radios más generosos en toda la app (las pantallas usan rounded-lg/xl) */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  --animate-fade-up: fade-up 0.5s var(--ease-royal) both;
+  --animate-fade-in: fade-in 0.35s ease-out both;
+  --animate-scale-in: scale-in 0.22s var(--ease-royal) both;
+  --animate-slide-in-right: slide-in-right 0.38s var(--ease-royal) both;
+  --animate-slide-in-left: slide-in-left 0.32s var(--ease-royal) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-toast-in: toast-in 0.4s var(--ease-royal) both;
+  --animate-glow: glow 2.4s ease-in-out infinite;
+
+  /* Termina en transform: none a propósito: un transform residual en un
+     ancestro rompería los paneles position:fixed de las pantallas. */
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes scale-in {
+    from { opacity: 0; transform: scale(0.96) translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide-in-right {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+  @keyframes slide-in-left {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(0); }
+  }
+  @keyframes shimmer {
+    from { background-position: -200% 0; }
+    to { background-position: 200% 0; }
+  }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(16px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(201 161 74 / 0.0); }
+    50% { box-shadow: 0 0 0 6px rgb(201 161 74 / 0.18); }
+  }
+}
+
+/* ─── Base ─────────────────────────────────────────────────────────────── */
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
@@ -31,6 +123,143 @@ body {
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv11", "ss01";
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--color-gold-light);
+  color: var(--color-ink);
+}
+
+/* Números alineados en toda la app (montos, tablas, KPIs) */
+main {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Títulos de página: serif de marca, mismo tamaño en todas las pantallas.
+   Sin @layer a propósito: le gana a font-bold / text-2xl de cada página. */
+main h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
+  font-size: 1.875rem;
+}
+@media (min-width: 640px) {
+  main h1 { font-size: 2.25rem; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Scrollbar discreta */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* Inputs numéricos sin flechitas (se cargan a mano, rápido) */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+@layer base {
+/* ─── Tarjetas: profundidad sutil en toda la app ───────────────────────── */
+
+main .bg-surface.border,
+main .bg-surface.rounded-lg,
+main .bg-surface.rounded-xl,
+main .bg-surface.rounded-2xl {
+  box-shadow: var(--shadow-card);
+}
+main .bg-surface.border {
+  transition: box-shadow 0.25s var(--ease-royal), border-color 0.25s var(--ease-royal), transform 0.25s var(--ease-royal);
+}
+
+/* Tablas: encabezado refinado + hover de fila */
+main table thead th {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+main table tbody tr {
+  transition: background-color 0.15s ease;
+}
+main table tbody tr:hover {
+  background-color: rgb(246 244 239 / 0.7);
+}
+
+/* Botones e interactivos: micro-feedback al presionar */
+main button:not(:disabled):active,
+aside button:not(:disabled):active {
+  transform: scale(0.97);
+}
+main button {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+  transition-duration: 0.18s;
+  transition-timing-function: var(--ease-royal);
+}
+
+}
+
+/* Entrada escalonada de hijos */
+.stagger > * {
+  animation: var(--animate-fade-up);
+}
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 50ms; }
+.stagger > *:nth-child(3) { animation-delay: 100ms; }
+.stagger > *:nth-child(4) { animation-delay: 150ms; }
+.stagger > *:nth-child(5) { animation-delay: 200ms; }
+.stagger > *:nth-child(6) { animation-delay: 250ms; }
+.stagger > *:nth-child(n + 7) { animation-delay: 300ms; }
+
+/* Skeleton */
+.skeleton {
+  background: linear-gradient(90deg, var(--color-surface-sunken) 0%, #f9f7f3 50%, var(--color-surface-sunken) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  border-radius: 8px;
+}
+
+/* Texto con brillo dorado (wordmark, cifras destacadas) */
+.text-gold-gradient {
+  background: linear-gradient(135deg, #e6c879 0%, #c9a14a 45%, #9a7a30 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-grain {
+  background-image:
+    radial-gradient(circle at 20% 0%, rgb(201 161 74 / 0.10), transparent 45%),
+    radial-gradient(circle at 100% 100%, rgb(201 161 74 / 0.06), transparent 40%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ─── Estilos de impresión / exportación PDF ─────────────────────────────

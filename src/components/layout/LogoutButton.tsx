@@ -6,9 +6,9 @@ import { LogOut } from 'lucide-react'
 
 export default function LogoutButton() {
   const router = useRouter()
-  const supabase = createClient()
 
   async function handleLogout() {
+    const supabase = createClient()
     await supabase.auth.signOut()
     router.push('/login')
     router.refresh()
@@ -17,9 +17,9 @@ export default function LogoutButton() {
   return (
     <button
       onClick={handleLogout}
-      className="flex items-center gap-1.5 text-sm text-text-muted hover:text-text-primary transition-colors"
+      className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-white/60 transition-colors hover:bg-white/10 hover:text-white"
     >
-      <LogOut className="w-4 h-4" />
+      <LogOut className="h-4 w-4" />
       Salir
     </button>
   )

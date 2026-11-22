@@ -83,7 +83,7 @@ export default function DecisionesTab() {
   return (
     <div className="max-w-3xl mx-auto space-y-8">
       <div>
-        <h1 className="text-2xl font-bold text-text-primary">Laboratorio</h1>
+        <h2 className="font-display text-2xl text-text-primary">Decisiones</h2>
         <p className="text-text-muted text-sm mt-1">
           Recomendaciones generadas a partir de los KPIs de la semana, y seguimiento de qué se decidió y qué resultó.
         </p>

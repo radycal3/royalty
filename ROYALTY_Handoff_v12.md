@@ -31,6 +31,18 @@ Sos el nuevo Claude (o Claude Code) que continúa el desarrollo de ROYALTY, el s
 
 ---
 
+## 0.Z CAMBIOS 22-NOV-2026 — REDISEÑO PREMIUM + CADETES SEMANAL + ROYAL DE PREMIO (rama `rediseno-premium`)
+
+**Cadetes (regla confirmada por Lucas el 22-nov):**
+- Carga **semanal** en grilla Vie/Sáb/Dom (`/cadetes`): una sola pantalla y un solo guardado. El modelo NO cambia: sigue siendo 1 fila de `cadetes_jornadas` por cadete × noche, con la base mínima por noche (fórmula 7.2 intacta). `guardarSemanaCadetes()` hace diff (insert/update/delete). Las correcciones usan los valores ya congelados de la jornada.
+- **Premio Royal, POR NOCHE:** `royals_ganadas = floor(viajes / viajes_por_royal_usado)` (10–19 = 1, 20–29 = 2…). Umbral en `configuracion.cadete_viajes_por_royal` (default 10), congelado en `cadetes_jornadas.viajes_por_royal_usado`. Jornadas previas al premio tienen el umbral NULL y 0 Royals (no se recalcula hacia atrás).
+- Las Royals de cada noche se registran como **un consumo interno con `origen = 'cadetes'`** (producto = `producto_consumo_cadete`, costo e ingredientes congelados vía `src/lib/consumo/registrar-core.ts`). El stock las descuenta solo. No se pueden borrar desde Consumo interno (se corrigen desde Cadetes).
+- **P&L:** el consumo `origen='cadetes'` NO suma a "Consumo interno": se reclasifica dentro de `resultadoDelivery` como renglón propio "Royals cadetes" (`costoRoyalsCadetes`). Beneficio neto idéntico; cambia el renglón. Aplicado en `calcularKpis`, `analisis-negocio.ts` y `construirDelivery` (descomposición: resultado = margenEnvios − complemento − empresa − royals).
+- Semana cerrada (snapshot en `periodos`) → la carga de cadetes se bloquea; se reabre desde el dashboard.
+- **Migración 042** (`042_cadetes_royals.sql`): ⚠️ aplicar ANTES de deployar el código de esta rama (el código lee `consumo_interno.origen`).
+
+**Rediseño premium:** paleta tinta/marfil/oro (tokens en `globals.css`, mismos nombres de siempre; `brand` = oro profundo), Instrument Serif para títulos + Inter (next/font), radios más amplios, animaciones (`animate-fade-up`, `stagger`, skeletons). Sidebar agrupado (`components/layout/nav.ts` es la fuente única), menú móvil, buscador ⌘K (`CommandPalette.tsx`), header con la semana operativa real (antes leía `periodos_operativos`, tabla Fase 0 → siempre "Sin período activo"). UI kit nuevo: `Card`, `PageHeader`, `StatCard`, `Skeleton`, `Modal`, `Kbd`; `Button` acepta `variant="gold"` y `loading`; `Badge` acepta `color="gold"`. Las keyframes terminan en `transform: none` a propósito (un transform residual rompe los paneles `fixed`).
+
 ## 0.0 CAMBIO 15-OCT-2026: MES / TRIMESTRE / AÑO VUELVEN A SER POR FECHA (CALENDARIO)
 
 Decisión de Lucas, **revierte** el "Mes = span de sus semanas operativas" de la sección 0.A. Motivo: con el criterio operativo, agosto perdía el sábado 1 y el domingo 2 (semana del viernes 31-jul, la mejor del año) y pasaba de +$288.882 a +$77.583. Lucas quiere que cada día facture en el mes de su fecha.

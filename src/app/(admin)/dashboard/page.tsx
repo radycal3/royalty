@@ -119,8 +119,8 @@ function Delta({
           sinCambio
             ? 'text-xs text-text-muted'
             : positivo
-            ? 'text-xs text-positive'
-            : 'text-xs text-negative'
+            ? 'inline-flex items-center rounded-full bg-positive-bg px-2 py-0.5 text-[11px] font-semibold text-positive ring-1 ring-inset ring-positive/15'
+            : 'inline-flex items-center rounded-full bg-negative-bg px-2 py-0.5 text-[11px] font-semibold text-negative ring-1 ring-inset ring-negative/15'
         }
       >
         {sinCambio ? '—' : subio ? '↑' : '↓'} {Math.abs(diff).toFixed(1)}pp
@@ -143,8 +143,8 @@ function Delta({
         sinCambio
           ? 'text-xs text-text-muted'
           : positivo
-          ? 'text-xs text-positive'
-          : 'text-xs text-negative'
+          ? 'inline-flex items-center rounded-full bg-positive-bg px-2 py-0.5 text-[11px] font-semibold text-positive ring-1 ring-inset ring-positive/15'
+          : 'inline-flex items-center rounded-full bg-negative-bg px-2 py-0.5 text-[11px] font-semibold text-negative ring-1 ring-inset ring-negative/15'
       }
     >
       {sinCambio ? '—' : subio ? '↑' : '↓'} {Math.abs(pct).toFixed(1)}
@@ -163,9 +163,9 @@ function KpiCard({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface p-4">
-      <div className="text-xs text-text-muted">{titulo}</div>
-      <div className="mt-1 text-xl font-semibold text-text-primary">{valor}</div>
+    <div className="rounded-2xl border border-border bg-surface p-4">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">{titulo}</div>
+      <div className="mt-1.5 text-xl font-semibold tracking-tight text-text-primary">{valor}</div>
       <div className="mt-1">{children}</div>
     </div>
   );
@@ -175,30 +175,58 @@ function KpiCardHero({
   titulo,
   valor,
   colorValor,
+  destacado = false,
   children,
 }: {
   titulo: string;
   valor: string;
   colorValor?: string;
+  destacado?: boolean;
   children?: React.ReactNode;
 }) {
+  if (destacado) {
+    return (
+      <div
+        className="group relative overflow-hidden rounded-2xl bg-ink p-5 text-white shadow-[var(--shadow-card-hover)] transition-transform duration-300 hover:-translate-y-0.5 print:bg-white print:text-text-primary print:border print:border-border"
+        data-print="section"
+      >
+        <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-gold/25 blur-3xl transition-opacity group-hover:opacity-80" />
+        <div className="relative text-[11px] font-semibold uppercase tracking-[0.14em] text-gold/90">{titulo}</div>
+        <div
+          className={`relative mt-2 text-[32px] font-semibold leading-none tracking-tight tabular-nums ${
+            colorValor === 'text-negative' ? 'text-[#f08a84]' : 'text-white'
+          }`}
+        >
+          {valor}
+        </div>
+        <div className="relative mt-3 [&>span.text-text-muted]:!text-white/50">{children}</div>
+      </div>
+    );
+  }
   return (
-    <div className="rounded-xl border border-border bg-surface p-5" data-print="section">
-      <div className="text-xs font-medium uppercase tracking-wide text-text-muted">{titulo}</div>
-      <div className={`mt-2 text-3xl font-bold tabular-nums ${colorValor ?? 'text-text-primary'}`}>
+    <div
+      className="rounded-2xl border border-border bg-surface p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-[var(--shadow-card-hover)]"
+      data-print="section"
+    >
+      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">{titulo}</div>
+      <div className={`mt-2 text-[28px] font-semibold leading-none tracking-tight tabular-nums ${colorValor ?? 'text-text-primary'}`}>
         {valor}
       </div>
-      <div className="mt-2">{children}</div>
+      <div className="mt-3">{children}</div>
     </div>
   );
 }
 
 function ZonaDivisor({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-3 py-1" data-print="hidden">
-      <div className="h-px flex-1 bg-border" />
-      <span className="shrink-0 text-xs font-medium text-text-muted">{label}</span>
-      <div className="h-px flex-1 bg-border" />
+    <div className="flex items-center gap-4 pt-4 pb-1" data-print="hidden">
+      <div className="h-px flex-1 bg-gradient-to-r from-transparent to-border-strong" />
+      <span className="flex shrink-0 items-center gap-2 font-display text-lg italic text-text-secondary">
+        <span className="h-1.5 w-1.5 rotate-45 bg-gold" />
+        {label}
+        <span className="h-1.5 w-1.5 rotate-45 bg-gold" />
+      </span>
+      <div className="h-px flex-1 bg-gradient-to-l from-transparent to-border-strong" />
     </div>
   );
 }
@@ -212,16 +240,18 @@ function SeccionColapsable({
 }) {
   const [abierto, setAbierto] = useState(false);
   return (
-    <div className="rounded-lg border border-border bg-surface">
+    <div className="overflow-hidden rounded-2xl border border-border bg-surface">
       <button
         onClick={() => setAbierto((a) => !a)}
-        className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-surface-alt"
+        className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-surface-alt/70"
       >
-        <span className="text-sm font-semibold text-text-primary">{titulo}</span>
-        <span className="text-xs text-text-muted">{abierto ? '▲ ocultar' : '▼ ver'}</span>
+        <span className="font-display text-xl text-text-primary">{titulo}</span>
+        <span className={`flex h-7 w-7 items-center justify-center rounded-full border border-border text-xs text-text-muted transition-transform duration-300 ${abierto ? 'rotate-180' : ''}`}>
+          ▾
+        </span>
       </button>
       {abierto && (
-        <div className="border-t border-border px-5 pb-5 pt-4">
+        <div className="animate-fade-in border-t border-border px-5 pb-5 pt-4">
           {children}
         </div>
       )}
@@ -415,7 +445,7 @@ function SemaforoSalud({ semaforo }: { semaforo: Semaforo }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-5">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-text-primary">Salud del negocio</h2>
+        <h2 className="font-display text-2xl text-text-primary">Salud del negocio</h2>
         {semaforo.fuente === 'en_vivo' ? (
           <span className="rounded-full bg-warning-bg px-2.5 py-1 text-xs font-medium text-warning">
             Semana en curso — valores sujetos a cambio hasta el cierre
@@ -689,7 +719,7 @@ function QueCambio({ comparacion }: { comparacion: ComparacionPeriodos }) {
 
       {/* Header */}
       <div className="mb-1 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-text-primary">¿Qué cambió?</h2>
+        <h2 className="font-display text-2xl text-text-primary">¿Qué cambió?</h2>
         <span className="rounded-full bg-positive-bg px-2.5 py-1 text-xs font-medium text-positive">
           Snapshot congelado
         </span>
@@ -828,11 +858,11 @@ function GraficoMargenBandas({
   }
 
   function zonaMargen(margenNeto: number) {
-    if (margenNeto < 0)                       return { label: 'Pérdida',   color: '#8B0000' };
-    if (margenNeto >= bandas.excelenteMinimo) return { label: 'Excelente', color: '#1D9E75' };
-    if (margenNeto >= bandas.objetivoMinimo)  return { label: 'Objetivo',  color: '#1D9E75' };
-    if (margenNeto >= bandas.alertaMinimo)    return { label: 'Alerta',    color: '#EAB308' };
-    return                                           { label: 'Problema',  color: '#E24B4A' };
+    if (margenNeto < 0)                       return { label: 'Pérdida',   color: '#8f1d18' };
+    if (margenNeto >= bandas.excelenteMinimo) return { label: 'Excelente', color: '#2f8f5b' };
+    if (margenNeto >= bandas.objetivoMinimo)  return { label: 'Objetivo',  color: '#2f8f5b' };
+    if (margenNeto >= bandas.alertaMinimo)    return { label: 'Alerta',    color: '#c9a14a' };
+    return                                           { label: 'Problema',  color: '#d0453f' };
   }
 
   // Al mover el mouse sobre el SVG, encontramos el punto más cercano en X
@@ -2405,11 +2435,14 @@ export default function DashboardPage() {
       {/* ── Header + selector de rango ──────────────────────────────── */}
       <div className="space-y-4" data-print="hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <h1 className="text-lg font-semibold text-text-primary">Dashboard</h1>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="mr-2">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Centro de comando</p>
+              <h1 className="text-[2.25rem] text-text-primary">Dashboard</h1>
+            </div>
             <button
               onClick={() => window.print()}
-              className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-alt hover:text-text-primary"
+              className="mb-1 flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-text-secondary shadow-[var(--shadow-card)] hover:border-border-strong hover:text-text-primary"
               title="Exportar PDF"
             >
               ↓ Exportar PDF
@@ -2418,7 +2451,7 @@ export default function DashboardPage() {
               <button
                 onClick={exportarInformeMensual}
                 disabled={generandoInforme}
-                className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-alt hover:text-text-primary disabled:opacity-50"
+                className="mb-1 flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold-bg px-3 py-2 text-xs font-medium text-brand hover:border-gold disabled:opacity-50"
                 title="Informe del mes dividido por semana operativa, listo para copiar y pegar en un chat con Claude"
               >
                 {generandoInforme ? 'Generando…' : '🤖 Informe para IA'}
@@ -2427,15 +2460,15 @@ export default function DashboardPage() {
           </div>
 
           {/* Selector de tipo de rango */}
-          <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface-alt p-1">
+          <div className="flex flex-wrap gap-1 rounded-2xl border border-border bg-surface p-1 shadow-[var(--shadow-card)]">
             {TIPOS_RANGO.map((t) => (
               <button
                 key={t.value}
                 onClick={() => cambiarTipo(t.value)}
-                className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                className={`rounded-xl px-3.5 py-1.5 text-sm transition-all duration-200 ${
                   tipoSeleccionado === t.value
-                    ? 'bg-brand-light text-text-primary font-medium'
-                    : 'text-text-secondary hover:text-text-primary'
+                    ? 'bg-ink text-white font-medium shadow-[0_4px_12px_-4px_rgb(21_18_14/0.5)]'
+                    : 'text-text-secondary hover:bg-surface-alt hover:text-text-primary'
                 }`}
               >
                 {t.label}
@@ -2451,7 +2484,7 @@ export default function DashboardPage() {
             <button
               key={a.value}
               onClick={() => aplicarAtajo(a.value)}
-              className="rounded-md border border-border px-2.5 py-1 text-xs text-text-secondary hover:bg-surface-alt hover:text-text-primary"
+              className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-text-secondary transition-all hover:border-gold hover:bg-gold-bg hover:text-text-primary"
             >
               {a.label}
             </button>
@@ -2459,7 +2492,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Navegación de período */}
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-3">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface p-2.5 shadow-[var(--shadow-card)]">
           {tipoSeleccionado === 'personalizado' ? (
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -2487,16 +2520,16 @@ export default function DashboardPage() {
               onClick={() => navegar(-1)}
               disabled={!puedeNavegar}
               aria-label="Período anterior"
-              className="rounded-md border border-border px-2.5 py-1.5 text-text-secondary hover:bg-surface-alt disabled:opacity-40"
+              className="rounded-xl border border-border px-3 py-1.5 text-text-secondary transition-colors hover:bg-surface-alt hover:text-text-primary disabled:opacity-40"
             >
               ←
             </button>
           )}
 
-          <div className="flex flex-1 items-center justify-center gap-2 text-sm font-medium text-text-primary">
+          <div className="flex flex-1 items-center justify-center gap-2 font-display text-xl text-text-primary">
             {rango.label}
             {rango.esActual && (
-              <span className="rounded-full bg-positive-bg px-2 py-0.5 text-xs font-medium text-positive">
+              <span className="rounded-full bg-positive-bg px-2 py-0.5 font-sans text-[11px] font-semibold text-positive ring-1 ring-inset ring-positive/15">
                 En curso
               </span>
             )}
@@ -2506,7 +2539,7 @@ export default function DashboardPage() {
             <button
               onClick={() => navegar(1)}
               aria-label="Período siguiente"
-              className="rounded-md border border-border px-2.5 py-1.5 text-text-secondary hover:bg-surface-alt"
+              className="rounded-xl border border-border px-3 py-1.5 text-text-secondary transition-colors hover:bg-surface-alt hover:text-text-primary"
             >
               →
             </button>
@@ -2515,7 +2548,7 @@ export default function DashboardPage() {
           {!rango.esActual && (
             <button
               onClick={irAHoy}
-              className="rounded-md border border-border px-2.5 py-1.5 text-xs text-text-secondary hover:bg-surface-alt"
+              className="rounded-xl border border-gold/40 px-3 py-1.5 text-xs font-semibold text-brand transition-colors hover:bg-gold-bg"
             >
               Hoy
             </button>
@@ -2539,7 +2572,7 @@ export default function DashboardPage() {
             ) : (
               <button
                 onClick={abrirModalCierre}
-                className="rounded-md bg-brand-light px-3 py-1.5 text-xs font-medium text-text-primary hover:opacity-90"
+                className="rounded-xl bg-gradient-to-b from-[#d9b560] to-[#b8903b] px-4 py-2 text-xs font-semibold text-ink shadow-[0_6px_16px_-6px_rgb(184_144_59/0.7),inset_0_1px_0_rgb(255_255_255/0.35)] transition-all hover:brightness-105"
               >
                 Cerrar semana
               </button>
@@ -2569,15 +2602,20 @@ export default function DashboardPage() {
       )}
 
       {loading && !kpis ? (
-        <div className="py-16 text-center text-sm text-text-muted">Cargando dashboard…</div>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="skeleton h-[118px] rounded-2xl" />
+          ))}
+        </div>
       ) : kpis ? (
         <div className={loading ? 'space-y-6 opacity-60 transition-opacity' : 'space-y-6'}>
           {/* ── Zona 1: Resultado rápido ───────────────────────────── */}
-          <div data-print="section" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <div data-print="section" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
             <KpiCardHero titulo="Ventas" valor={formatARS(kpis.actual.ventas)}>
               <Delta actual={kpis.actual.ventas} anterior={kpis.anterior?.ventas ?? null} />
             </KpiCardHero>
             <KpiCardHero
+              destacado
               titulo="Beneficio neto"
               valor={formatARS(kpis.actual.beneficioNeto)}
               colorValor={kpis.actual.beneficioNeto < 0 ? 'text-negative' : 'text-text-primary'}
@@ -2632,7 +2670,7 @@ export default function DashboardPage() {
 
           {/* ── Cascada P&L ────────────────────────────────────────── */}
           <div className="rounded-lg border border-border bg-surface p-5">
-            <h2 className="mb-2 text-sm font-semibold text-text-primary">
+            <h2 className="mb-3 font-display text-2xl text-text-primary">
               Cascada de rentabilidad
             </h2>
             <div className="divide-y divide-border/50">
@@ -2728,6 +2766,19 @@ export default function DashboardPage() {
                 negativo
                 indent
               />
+              {kpis.actual.costoRoyalsCadetes > 0 && (
+                <FilaCascada
+                  label={`Royals cadetes (${kpis.actual.royalsCadetes})`}
+                  valor={kpis.actual.costoRoyalsCadetes}
+                  pct={
+                    kpis.actual.ventas > 0
+                      ? (kpis.actual.costoRoyalsCadetes / kpis.actual.ventas) * 100
+                      : 0
+                  }
+                  negativo
+                  indent
+                />
+              )}
               <FilaCascada
                 label="Resultado Delivery"
                 valor={kpis.actual.resultadoDelivery}
@@ -2893,7 +2944,7 @@ export default function DashboardPage() {
       <div className="space-y-4">
         <div data-print="hidden" className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-base font-semibold text-text-primary">Evolución</h2>
+            <h2 className="font-display text-2xl text-text-primary">Evolución</h2>
             <div className="flex gap-1 rounded-lg bg-surface-alt p-1">
               <button
                 onClick={() => setEvolucionTab('resumen')}
@@ -3094,9 +3145,9 @@ export default function DashboardPage() {
                     datos={evolucionDatos}
                     bandas={bandasMargen}
                     metricas={[
-                      { key: 'margenNeto',      label: 'Margen neto',          color: '#1D9E75', activa: true  },
-                      { key: 'margenBruto',     label: 'Margen bruto',         color: '#6366f1', activa: false },
-                      { key: 'publicidadPct',   label: 'Publicidad % s/ventas',color: '#f59e0b', activa: false },
+                      { key: 'margenNeto',      label: 'Margen neto',          color: '#2f8f5b', activa: true  },
+                      { key: 'margenBruto',     label: 'Margen bruto',         color: '#2a2620', activa: false },
+                      { key: 'publicidadPct',   label: 'Publicidad % s/ventas',color: '#c9a14a', activa: false },
                     ]}
                   />
 

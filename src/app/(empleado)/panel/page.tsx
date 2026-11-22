@@ -9,10 +9,10 @@ import type { MetricasEquipoSemana, FaltanteItem, QuejaItem } from '../../(admin
 import { formatDate, formatARS } from '@/lib/utils/format';
 
 const COLOR_BAR: Record<string, string> = {
-  gray: '#9ca3af',
-  green: '#22c55e',
-  yellow: '#eab308',
-  red: '#ef4444',
+  gray: '#b5ada1',
+  green: '#2f8f5b',
+  yellow: '#c9a14a',
+  red: '#d0453f',
 };
 
 const COLOR_BG: Record<string, string> = {
@@ -56,7 +56,7 @@ export default function PanelEmpleadoPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-xl font-bold text-text-primary">Esta semana</h1>
+        <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Panel del equipo</p><h1 className="text-text-primary">Esta semana</h1></div>
         <p className="text-sm text-text-muted">{resumen.periodoLabel}</p>
       </div>
 
@@ -230,7 +230,7 @@ function StatGrande({ icon, label, valor }: { icon: React.ReactNode; label: stri
 
 function colorParaMargen(margen: number, metas: MetaEquipo[]): string {
   const nivel = [...metas].reverse().find((m) => margen >= m.margenMinimo);
-  return nivel ? COLOR_BAR[nivel.color] : '#ef4444';
+  return nivel ? COLOR_BAR[nivel.color] : '#d0453f';
 }
 
 function GraficoMargen({ historico, metas }: { historico: MargenSemana[]; metas: MetaEquipo[] }) {

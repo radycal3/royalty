@@ -166,7 +166,7 @@ async function analizarPeriodo(
   // Gastos / consumo / cadetes
   const [{ data: gastosData }, { data: consumoData }, { data: jornadasData }] = await Promise.all([
     admin.from('gastos_operativos').select('tipo, categoria, monto').gte('fecha', desde).lte('fecha', hasta),
-    admin.from('consumo_interno').select('consumo_interno_lineas(cantidad, costo_unitario_calculado)').gte('fecha', desde).lte('fecha', hasta),
+    admin.from('consumo_interno').select('origen, consumo_interno_lineas(cantidad, costo_unitario_calculado)').gte('fecha', desde).lte('fecha', hasta),
     admin.from('cadetes_jornadas').select('pago_cadete, costo_empresa_cadete_usado').gte('fecha', desde).lte('fecha', hasta),
   ]);
   let gastosVariables = 0, gastosFijos = 0, gastoPublicidad = 0;
@@ -175,12 +175,16 @@ async function analizarPeriodo(
     if (g.tipo === 'variable') gastosVariables += g.monto; else gastosFijos += g.monto;
     if (g.categoria === 'publicidad') gastoPublicidad += g.monto;
   }
-  let costoConsumoInterno = 0;
-  for (const ci of consumoData || []) for (const l of ci.consumo_interno_lineas || []) costoConsumoInterno += l.costo_unitario_calculado * l.cantidad;
+  // Royals de cadetes (origen 'cadetes', migración 042) → costo de delivery, no consumo interno.
+  let costoConsumoInterno = 0, costoRoyalsCadetes = 0;
+  for (const ci of consumoData || []) for (const l of ci.consumo_interno_lineas || []) {
+    const c = l.costo_unitario_calculado * l.cantidad;
+    if ((ci as any).origen === 'cadetes') costoRoyalsCadetes += c; else costoConsumoInterno += c;
+  }
   let pagosCadetes = 0, costoBaseCadeteria = 0;
   for (const j of jornadasData || []) { pagosCadetes += j.pago_cadete || 0; costoBaseCadeteria += j.costo_empresa_cadete_usado || 0; }
 
-  const resultadoDelivery = envios - pagosCadetes - costoBaseCadeteria;
+  const resultadoDelivery = envios - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes;
   const beneficioBruto = ventas - costoIng;
   const gastosTotal = gastosVariables + gastosFijos;
   const beneficioNeto = beneficioBruto - costoConsumoInterno - gastosTotal + resultadoDelivery;

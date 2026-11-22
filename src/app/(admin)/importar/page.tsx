@@ -175,7 +175,7 @@ export default function ImportarPage() {
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       <div>
-        <h1 className="text-2xl font-bold text-text-primary">Importar ventas</h1>
+        <div><p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-gold-dark">Carga semanal</p><h1 className="text-text-primary">Importar ventas</h1></div>
         <p className="text-text-muted text-sm mt-1">
           Subí el Excel exportado desde Pedix para registrar los pedidos.
         </p>
