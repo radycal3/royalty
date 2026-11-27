@@ -72,6 +72,19 @@ function usePresence(open: boolean, ms = 260) {
   return { render, visible }
 }
 
+// Bloqueo de scroll con contador global: con overlays anidados (Modal sobre
+// SidePanel) que se cierran juntos, guardar/restaurar el "prev" de cada uno
+// dejaba el body en overflow:hidden y la rueda del mouse dejaba de andar.
+let scrollLocks = 0
+function lockScroll() {
+  scrollLocks++
+  document.body.style.overflow = 'hidden'
+}
+function unlockScroll() {
+  scrollLocks = Math.max(0, scrollLocks - 1)
+  if (scrollLocks === 0) document.body.style.overflow = ''
+}
+
 function useEscape(active: boolean, onClose: () => void) {
   const cb = useRef(onClose)
   cb.current = onClose
@@ -81,11 +94,10 @@ function useEscape(active: boolean, onClose: () => void) {
       if (e.key === 'Escape') cb.current()
     }
     window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    lockScroll()
     return () => {
       window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
+      unlockScroll()
     }
   }, [active])
 }
