@@ -29,6 +29,7 @@ import {
 } from './actions';
 import { formatARS } from '@/lib/utils/format';
 import CargaRapida, { type ItemCargaRapida } from './CargaRapida';
+import type { ResultadoSemana } from './carga-rapida-actions';
 import { Button, EmptyState, PageHeader, Skeleton, StatCard, useToast } from '@/components/ui';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -332,6 +333,25 @@ export default function CadetesPage() {
     });
   }
 
+  // Carga rápida con fechas: ya se guardó semana por semana en el servidor.
+  async function alGuardarSemanas(resultados: ResultadoSemana[], resumen: { creados: string[]; reactivados: string[] }) {
+    const ok = resultados.filter((r) => r.ok);
+    const mal = resultados.filter((r) => !r.ok);
+    const altas = resumen.creados.length ? ` · alta de ${resumen.creados.join(', ')}` : '';
+    const textoOk = ok.length
+      ? `${ok.length} semana${ok.length === 1 ? '' : 's'} guardada${ok.length === 1 ? '' : 's'}: ` +
+        ok.map((r) => `${labelSemana(r.viernes)} (${r.mensaje})`).join(' · ') +
+        altas
+      : '';
+    if (mal.length) {
+      const textoMal = `No se guardó ${mal.map((r) => `${labelSemana(r.viernes)}: ${r.mensaje}`).join(' · ')}`;
+      showToast(textoOk ? `${textoMal}. ${textoOk}` : textoMal, 'error');
+    } else if (textoOk) {
+      showToast(textoOk);
+    }
+    if (viernes) await cargarSemana(viernes);
+  }
+
   async function guardar() {
     if (!semana || !viernes || guardando) return;
     setGuardando(true);
@@ -503,7 +523,9 @@ export default function CadetesPage() {
         <CargaRapida
           noches={semana.noches}
           nocheDefault={nocheSugerida(semana.noches)}
+          hayCambiosGrilla={hayCambios}
           onAplicar={aplicarCargaRapida}
+          onGuardadoSemanas={alGuardarSemanas}
           onError={mostrarError}
         />
       )}

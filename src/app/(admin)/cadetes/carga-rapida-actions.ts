@@ -7,11 +7,15 @@
 //   · listamos TODOS los cadetes (activos e inactivos) para asociar, y
 //   · al aplicar, reactivamos los inactivos asociados y damos de alta los
 //     nombres nuevos con rol 'cadete'.
-// Los viajes NO se guardan acá: van a la grilla y se guardan con
-// "Guardar semana" (mismo flujo y mismas reglas de pago/Royals).
+// Si todo cae en la semana que está en pantalla, los viajes van a la grilla
+// y se guardan con "Guardar semana". Si la carga abarca otras semanas (se
+// dijeron fechas), guardarPorFechas guarda semana por semana con el MISMO
+// guardarSemanaCadetes de la grilla (mismas reglas de pago, Royals y cierre).
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { guardarSemanaCadetes } from './actions';
+import { nocheDeFecha, sumarDias, viernesDe } from '@/lib/cadetes/carga-rapida';
 
 export type CadeteRef = { id: string; nombre: string; activo: boolean };
 
@@ -104,4 +108,94 @@ export async function prepararCadetes(pedidos: PedidoCadete[]): Promise<Resultad
   }
 
   return { ok: true, ids, creados, reactivados };
+}
+
+// ─── Varias semanas (carga por fechas) ────────────────────────────────────
+
+export type EstadoFechas = {
+  existentes: { equipoId: string; fecha: string; viajes: number }[];
+  semanasCerradas: string[]; // viernes
+};
+
+export async function leerEstadoFechas(fechas: string[]): Promise<EstadoFechas> {
+  await exigirAdmin();
+  const validas = [...new Set(fechas.filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f)))];
+  if (!validas.length) return { existentes: [], semanasCerradas: [] };
+  const admin = createAdminClient();
+  const viernes = [...new Set(validas.filter((f) => nocheDeFecha(f) != null).map(viernesDe))];
+  const [{ data: jornadas, error }, { data: cierres }] = await Promise.all([
+    admin.from('cadetes_jornadas').select('equipo_id, fecha, viajes_realizados').in('fecha', validas),
+    viernes.length
+      ? admin.from('periodos').select('desde').eq('tipo', 'semana').in('desde', viernes)
+      : Promise.resolve({ data: [] as { desde: string }[] }),
+  ]);
+  if (error) throw new Error(error.message);
+  return {
+    existentes: (jornadas || []).map((j: any) => ({ equipoId: j.equipo_id, fecha: j.fecha, viajes: j.viajes_realizados })),
+    semanasCerradas: (cierres || []).map((c: any) => c.desde),
+  };
+}
+
+export type ItemFecha = { equipoId: string; fecha: string; viajes: number };
+
+export type ResultadoSemana = { viernes: string; ok: boolean; mensaje: string; cargas: number };
+
+// Lo dicho REEMPLAZA el valor de ese cadete en esa noche; las otras noches
+// de ese cadete en la semana y los demás cadetes quedan como estaban.
+export async function guardarPorFechas(items: ItemFecha[]): Promise<ResultadoSemana[]> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+
+  const porSemana = new Map<string, ItemFecha[]>();
+  for (const it of items) {
+    if (nocheDeFecha(it.fecha) == null) continue;
+    const v = viernesDe(it.fecha);
+    porSemana.set(v, [...(porSemana.get(v) || []), it]);
+  }
+
+  const resultados: ResultadoSemana[] = [];
+  for (const [viernes, lista] of [...porSemana].sort(([a], [b]) => a.localeCompare(b))) {
+    const noches = [viernes, sumarDias(viernes, 1), sumarDias(viernes, 2)];
+    const ids = [...new Set(lista.map((x) => x.equipoId))];
+    const { data: ex, error } = await admin
+      .from('cadetes_jornadas')
+      .select('equipo_id, fecha, viajes_realizados')
+      .in('equipo_id', ids)
+      .gte('fecha', noches[0])
+      .lte('fecha', noches[2]);
+    if (error) {
+      resultados.push({ viernes, ok: false, mensaje: error.message, cargas: 0 });
+      continue;
+    }
+    const filas = new Map<string, [number | null, number | null, number | null]>();
+    for (const id of ids) filas.set(id, [null, null, null]);
+    for (const j of (ex || []) as any[]) {
+      const idx = noches.indexOf(j.fecha);
+      if (idx >= 0) filas.get(j.equipo_id)![idx] = j.viajes_realizados;
+    }
+    for (const it of lista) filas.get(it.equipoId)![noches.indexOf(it.fecha)] = it.viajes;
+
+    const res = await guardarSemanaCadetes(
+      viernes,
+      [...filas].map(([equipoId, viajes]) => ({ equipoId, viajes }))
+    );
+    resultados.push(
+      res.ok
+        ? {
+            viernes,
+            ok: true,
+            cargas: lista.length,
+            mensaje: [
+              res.insertadas && `${res.insertadas} nuevas`,
+              res.actualizadas && `${res.actualizadas} corregidas`,
+              res.eliminadas && `${res.eliminadas} borradas`,
+              res.royalsSemana && `${res.royalsSemana} Royals`,
+            ]
+              .filter(Boolean)
+              .join(', ') || 'sin cambios',
+          }
+        : { viernes, ok: false, mensaje: res.mensaje, cargas: 0 }
+    );
+  }
+  return resultados;
 }
