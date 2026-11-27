@@ -66,17 +66,18 @@
   --radius-xl: 1rem;
   --radius-2xl: 1.25rem;
 
-  --animate-fade-up: fade-up 0.5s var(--ease-royal) both;
+  --animate-fade-up: fade-up 0.5s var(--ease-royal) backwards;
   --animate-fade-in: fade-in 0.35s ease-out both;
-  --animate-scale-in: scale-in 0.22s var(--ease-royal) both;
+  --animate-scale-in: scale-in 0.22s var(--ease-royal) backwards;
   --animate-slide-in-right: slide-in-right 0.38s var(--ease-royal) both;
   --animate-slide-in-left: slide-in-left 0.32s var(--ease-royal) both;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-toast-in: toast-in 0.4s var(--ease-royal) both;
   --animate-glow: glow 2.4s ease-in-out infinite;
 
-  /* Termina en transform: none a propósito: un transform residual en un
-     ancestro rompería los paneles position:fixed de las pantallas. */
+  /* fill-mode "backwards" (no "both") a propósito: con "both" queda un
+     transform residual (translateY(0)) en el contenedor y rompe los paneles
+     position:fixed (quedaban atrapados dentro de la página, sin scroll). */
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: none; }
