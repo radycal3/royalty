@@ -250,6 +250,9 @@ export async function obtenerHistorial(): Promise<ImportacionHistorial[]> {
       created_at,
       pedidos ( id )
     `)
+    // Los volcados automáticos de la tienda propia (uno por pedido) no son
+    // archivos importados: no se listan acá.
+    .not('hash_archivo', 'like', 'tienda-%')
     .order('created_at', { ascending: false });
 
   if (error) throw new Error(`Error historial: ${error.message}`);

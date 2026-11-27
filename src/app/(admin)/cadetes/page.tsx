@@ -20,6 +20,7 @@ import {
   obtenerConfigCadetes,
   obtenerSemanaCadetes,
   obtenerHistorialSemanas,
+  obtenerViajesTienda,
   obtenerViernesActual,
   guardarSemanaCadetes,
   type ConfigCadetes,
@@ -290,6 +291,41 @@ export default function CadetesPage() {
     });
   }
 
+  async function traerDeTienda() {
+    if (!viernes || !semana) return;
+    try {
+      const datos = await obtenerViajesTienda(viernes);
+      if (datos.length === 0) {
+        showToast('No hay pedidos entregados por cadetes en la tienda para esta semana', 'error');
+        return;
+      }
+      const conocidos = new Set(semana.filas.map((f) => f.equipoId));
+      const faltan = datos.filter((d) => !conocidos.has(d.equipoId));
+      setBorrador((prev) => {
+        const nuevo = { ...prev };
+        for (const d of datos) {
+          if (!conocidos.has(d.equipoId)) continue;
+          const fila = [...(nuevo[d.equipoId] || ['', '', ''])] as [string, string, string];
+          fila[d.noche] = String(d.viajes);
+          nuevo[d.equipoId] = fila;
+        }
+        return nuevo;
+      });
+      setAgregados((prev) => {
+        const n = new Set(prev);
+        for (const d of datos) if (conocidos.has(d.equipoId)) n.add(d.equipoId);
+        return n;
+      });
+      const total = datos.reduce((a, d) => a + d.pedidos, 0);
+      showToast(
+        `Precargados ${total} envíos de la tienda. Revisá y tocá Guardar semana.` +
+          (faltan.length ? ` (${faltan.map((f) => f.nombre).join(', ')} no figura como cadete en Equipo)` : '')
+      );
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'No se pudieron traer los viajes', 'error');
+    }
+  }
+
   async function guardar() {
     if (!semana || !viernes || guardando) return;
     setGuardando(true);
@@ -464,6 +500,17 @@ export default function CadetesPage() {
             <strong className="text-text-primary">Semana cerrada.</strong> Los números ya están congelados en el cierre. Para corregir cadetes,
             reabrí la semana desde el Dashboard.
           </span>
+        </div>
+      )}
+
+      {semana && !cerrada && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-3 shadow-[var(--shadow-card)]">
+          <p className="text-sm text-text-secondary">
+            <strong className="text-text-primary">¿Usaron la tienda propia?</strong> Traé los viajes de cada cadete según las zonas que entregó.
+          </p>
+          <Button variant="secondary" size="sm" onClick={traerDeTienda}>
+            <Bike className="h-4 w-4" /> Traer viajes de la tienda
+          </Button>
         </div>
       )}
 

@@ -1,0 +1,168 @@
+// Comanda / ticket para impresora térmica de 80 mm. Se abre en una pestaña
+// nueva desde el centro de pedidos y dispara la impresión sola.
+
+import { notFound } from 'next/navigation';
+import { formatPesos } from '@/lib/tienda/calculo';
+import { obtenerPedidoImprimir } from '../../actions';
+import AutoImprimir from './AutoImprimir';
+
+export const metadata = { title: 'Imprimir pedido', robots: { index: false } };
+
+function hora(iso: string) {
+  return new Intl.DateTimeFormat('es-AR', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(iso));
+}
+
+export default async function ImprimirPedido({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ formato?: string }>;
+}) {
+  const { id } = await params;
+  const { formato } = await searchParams;
+  const p = await obtenerPedidoImprimir(id);
+  if (!p) notFound();
+  const ticket = formato === 'ticket';
+  const pago = p.medio_pago === 'mercadopago' ? 'MercadoPago' : p.medio_pago === 'efectivo' ? 'Efectivo' : 'Transferencia';
+
+  return (
+    <>
+      <style>{`
+        #rb-ticket { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #000; }
+        @media print {
+          @page { size: 80mm auto; margin: 3mm; }
+          html, body { background: #fff !important; }
+          body * { visibility: hidden !important; }
+          #rb-ticket, #rb-ticket * { visibility: visible !important; }
+          #rb-ticket { position: absolute; left: 0; top: 0; width: 74mm; margin: 0; padding: 0; box-shadow: none !important; border: 0 !important; }
+          .rb-no-print { display: none !important; }
+        }
+      `}</style>
+      <AutoImprimir />
+      <div className="rb-no-print mb-4 flex flex-wrap items-center gap-3 text-sm text-text-secondary">
+        <span>Vista previa · {ticket ? 'Ticket con precios' : 'Comanda para cocina'}</span>
+        <a className="font-semibold text-brand hover:underline" href={`?formato=${ticket ? 'comanda' : 'ticket'}`}>
+          Ver {ticket ? 'comanda' : 'ticket'}
+        </a>
+      </div>
+      <div id="rb-ticket" className="mx-auto w-[74mm] rounded-lg border border-border bg-white p-3 text-[12px] leading-snug shadow-[var(--shadow-card)]">
+        <div className="text-center">
+          <p className="text-[15px] font-bold tracking-[0.2em]">{p.nombreTienda.toUpperCase()}</p>
+          <p className="text-[11px]">{ticket ? 'Comprobante no fiscal' : 'COMANDA'}</p>
+        </div>
+        <div className="my-2 border-t border-dashed border-black" />
+        <div className="flex items-baseline justify-between">
+          <span className="text-[22px] font-bold">#{p.numero}</span>
+          <span>{hora(p.created_at)}</span>
+        </div>
+        <p className="text-[14px] font-bold uppercase">{p.tipo_entrega === 'delivery' ? `DELIVERY · ${p.zona_nombre ?? ''}` : 'RETIRA EN LOCAL'}</p>
+        <p className="font-semibold">{p.cliente_nombre}</p>
+        {(ticket || p.tipo_entrega === 'delivery') && p.direccion && (
+          <p>
+            {p.direccion}
+            {p.referencia ? ` (${p.referencia})` : ''}
+          </p>
+        )}
+        {ticket && <p>Tel: {p.cliente_telefono.replace(/^549/, '')}</p>}
+        {p.cadete_nombre && <p>Cadete: {p.cadete_nombre}</p>}
+        <div className="my-2 border-t border-dashed border-black" />
+
+        {p.items.map((it) => (
+          <div key={it.id} className="mb-1.5">
+            <div className="flex justify-between gap-2">
+              <span className={ticket ? 'font-semibold' : 'text-[15px] font-bold'}>
+                {it.cantidad} x {it.nombre}
+              </span>
+              {ticket && <span className="whitespace-nowrap">{formatPesos(it.total)}</span>}
+            </div>
+            {it.opciones.map((o, i) => (
+              <p key={i} className={`pl-3 ${ticket ? '' : 'text-[13px] font-semibold'}`}>
+                + {o.cantidad > 1 ? `${o.cantidad} ` : ''}
+                {o.nombre}
+              </p>
+            ))}
+            {it.nota && <p className={`pl-3 ${ticket ? 'italic' : 'text-[13px] font-bold'}`}>» {it.nota}</p>}
+          </div>
+        ))}
+
+        {p.campos_extra.length > 0 && (
+          <>
+            <div className="my-2 border-t border-dashed border-black" />
+            {p.campos_extra.map((c) => (
+              <p key={c.etiqueta} className={ticket ? '' : 'text-[13px] font-bold'}>
+                {c.etiqueta}: {c.valor}
+              </p>
+            ))}
+          </>
+        )}
+
+        {p.nota && (
+          <>
+            <div className="my-2 border-t border-dashed border-black" />
+            <p className={ticket ? '' : 'text-[13px] font-bold'}>NOTA: {p.nota}</p>
+          </>
+        )}
+
+        {ticket && (
+          <>
+            <div className="my-2 border-t border-dashed border-black" />
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span>{formatPesos(p.subtotal)}</span>
+            </div>
+            {p.descuento > 0 && (
+              <div className="flex justify-between">
+                <span>Descuento{p.cupon_codigo ? ` ${p.cupon_codigo}` : ''}</span>
+                <span>-{formatPesos(p.descuento)}</span>
+              </div>
+            )}
+            {p.promos.map((pr) => (
+              <div key={pr.nombre} className="flex justify-between">
+                <span>Promo {pr.nombre}</span>
+                <span>-{formatPesos(pr.descuento)}</span>
+              </div>
+            ))}
+            {p.tipo_entrega === 'delivery' && (
+              <div className="flex justify-between">
+                <span>Envío</span>
+                <span>{p.envio > 0 ? formatPesos(p.envio) : 'Gratis'}</span>
+              </div>
+            )}
+            <div className="mt-1 flex justify-between text-[15px] font-bold">
+              <span>TOTAL</span>
+              <span>{formatPesos(p.total)}</span>
+            </div>
+            <p className="mt-1">
+              Pago: {pago}
+              {p.pagado ? ' (PAGADO)' : ''}
+            </p>
+            {p.medio_pago === 'efectivo' && p.paga_con && (
+              <p>
+                Paga con {formatPesos(p.paga_con)} · Vuelto {formatPesos(p.paga_con - p.total)}
+              </p>
+            )}
+            <div className="my-2 border-t border-dashed border-black" />
+            <p className="text-center">¡Gracias por elegir Royalty! 👑</p>
+          </>
+        )}
+        {!ticket && p.medio_pago === 'efectivo' && !p.pagado && (
+          <>
+            <div className="my-2 border-t border-dashed border-black" />
+            <p className="font-bold">
+              COBRAR {formatPesos(p.total)}
+              {p.paga_con ? ` · paga con ${formatPesos(p.paga_con)}` : ''}
+            </p>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

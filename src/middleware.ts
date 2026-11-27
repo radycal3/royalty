@@ -1,7 +1,14 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
+// Rutas públicas de la tienda propia: no requieren sesión. Cada una valida
+// su propio acceso (código de seguimiento, token del cadete, firma de MP).
+const RUTAS_PUBLICAS = ['/pedir', '/seguimiento', '/cadete', '/api/mp']
+
 export async function middleware(request: NextRequest) {
+  if (RUTAS_PUBLICAS.some((r) => request.nextUrl.pathname === r || request.nextUrl.pathname.startsWith(r + '/'))) {
+    return NextResponse.next()
+  }
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -65,7 +72,7 @@ export async function middleware(request: NextRequest) {
   const adminRoutes = [
     '/dashboard', '/importar', '/productos', '/gastos',
     '/stock', '/equipo', '/usuarios', '/cadetes', '/laboratorio', '/configuracion',
-    '/clientes', '/consumo-interno', '/auditoria', '/evolucion', '/al-dia'
+    '/clientes', '/consumo-interno', '/auditoria', '/evolucion', '/al-dia', '/tienda'
   ]
   if (adminRoutes.some(r => path.startsWith(r)) && usuario.rol !== 'admin') {
     return NextResponse.redirect(new URL('/panel', request.url))

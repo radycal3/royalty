@@ -1,0 +1,498 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Banknote, Bike, CreditCard, Landmark, Loader2, Sparkles, Store, Tag, X } from 'lucide-react';
+import { medir } from './tracking';
+import Sheet from './Sheet';
+import DireccionPicker, { type ValorDireccion } from './DireccionPicker';
+import { crearPedido, validarCupon } from './actions';
+import {
+  calcularPromos,
+  calcularTotales,
+  camposParaEntrega,
+  entregaDisponible,
+  errorCondiciones,
+  formatPesos,
+  lineasParaPromos,
+  subtotalCarrito,
+  telefonoValido,
+  validarCampos,
+  zonaPara,
+  type CuponAplicable,
+} from '@/lib/tienda/calculo';
+import type { ItemCarrito, MedioPago, ProductoTienda, Promocion, TiendaConfig, TipoEntrega, Zona } from '@/lib/tienda/tipos';
+
+const CLAVE_CLIENTE = 'rb_cliente_v1';
+
+type DatosCliente = {
+  nombre: string;
+  telefono: string;
+  direccion: string;
+  lat: number | null;
+  lng: number | null;
+  referencia: string;
+  tipo: TipoEntrega;
+};
+
+function leerCliente(): Partial<DatosCliente> {
+  try {
+    return JSON.parse(localStorage.getItem(CLAVE_CLIENTE) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function Campo({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold text-text-primary">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-xs text-text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+const inputCls =
+  'h-12 w-full rounded-2xl border border-border bg-surface-alt px-4 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none';
+
+export default function Checkout({
+  abierto,
+  onCerrar,
+  config,
+  zonas,
+  items,
+  productos,
+  mostrador,
+  onExito,
+  promos = [],
+}: {
+  abierto: boolean;
+  onCerrar: () => void;
+  config: TiendaConfig;
+  zonas: Zona[];
+  items: ItemCarrito[];
+  productos: Map<string, ProductoTienda>;
+  mostrador: boolean;
+  onExito: () => void;
+  promos?: Promocion[];
+}) {
+  const router = useRouter();
+  const tiposHabilitados: TipoEntrega[] = [
+    ...(config.delivery_habilitado ? (['delivery'] as const) : []),
+    ...(config.retiro_habilitado ? (['retiro'] as const) : []),
+  ];
+  // Disponibilidad por horario de cada forma de entrega (el mostrador no tiene restricción)
+  const dispo = (t: TipoEntrega) => (mostrador || config.aceptar_fuera_horario ? { ok: true } : entregaDisponible(config, t));
+  const tiposDisponibles = tiposHabilitados.filter((t) => dispo(t).ok);
+  const medios: { key: MedioPago; label: string; detalle: string; icon: typeof Banknote }[] = [
+    ...(config.pago_efectivo ? [{ key: 'efectivo' as const, label: 'Efectivo', detalle: 'Pagás al recibir', icon: Banknote }] : []),
+    ...(config.pago_transferencia ? [{ key: 'transferencia' as const, label: 'Transferencia', detalle: 'Te mostramos el alias al confirmar', icon: Landmark }] : []),
+    ...(config.pago_mercadopago ? [{ key: 'mercadopago' as const, label: 'MercadoPago', detalle: 'Tarjeta o dinero en cuenta', icon: CreditCard }] : []),
+  ];
+
+  const [tipo, setTipo] = useState<TipoEntrega>(tiposDisponibles[0] || tiposHabilitados[0] || 'retiro');
+  const [camposValores, setCamposValores] = useState<Record<string, string>>({});
+  const [nombre, setNombre] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [dir, setDir] = useState<ValorDireccion>({ direccion: '', lat: null, lng: null });
+  const [referencia, setReferencia] = useState('');
+  const [medio, setMedio] = useState<MedioPago | null>(medios.length === 1 ? medios[0].key : null);
+  const [pagaCon, setPagaCon] = useState('');
+  const [nota, setNota] = useState('');
+  const [website, setWebsite] = useState('');
+  const [cuponTexto, setCuponTexto] = useState('');
+  const [cupon, setCupon] = useState<(CuponAplicable & { descripcion: string | null }) | null>(null);
+  const [cuponMsg, setCuponMsg] = useState<string | null>(null);
+  const [validandoCupon, setValidandoCupon] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [intento, setIntento] = useState(false);
+
+  // Datos guardados de la última compra
+  useEffect(() => {
+    if (!abierto) return;
+    const c = leerCliente();
+    if (c.nombre) setNombre(c.nombre);
+    if (c.telefono) setTelefono(c.telefono);
+    if (c.direccion || c.lat != null) setDir({ direccion: c.direccion || '', lat: c.lat ?? null, lng: c.lng ?? null });
+    if (c.referencia) setReferencia(c.referencia);
+    if (c.tipo && tiposDisponibles.includes(c.tipo)) setTipo(c.tipo);
+    else if (!tiposDisponibles.includes(tipo) && tiposDisponibles[0]) setTipo(tiposDisponibles[0]);
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto]);
+
+  const subtotal = useMemo(() => subtotalCarrito(items, productos), [items, productos]);
+  const zonaRes = tipo === 'delivery' && dir.lat != null && dir.lng != null ? zonaPara({ lat: dir.lat, lng: dir.lng }, config, zonas) : null;
+  const zona = zonaRes?.zona ?? null;
+  const promosAplicadas = useMemo(() => calcularPromos(lineasParaPromos(items, productos), promos, tipo).aplicadas, [items, productos, promos, tipo]);
+  const tot = calcularTotales({ subtotal, tipo, zona, minimoTienda: mostrador ? 0 : config.minimo_compra, cupon, promos: promosAplicadas });
+  const camposVisibles = camposParaEntrega(config.campos_checkout || [], tipo);
+  // Medios de pago que algún producto del carrito no acepta
+  const productosCarrito = items.map((it) => productos.get(it.producto_id)).filter((p): p is ProductoTienda => !!p);
+  const pagoBloqueado = (m: MedioPago) => productosCarrito.find((p) => errorCondiciones(p, null, m));
+
+  // Si cambia el subtotal y el cupón deja de cumplir el mínimo, se avisa
+  const cuponNoAplica = cupon && subtotal < cupon.minimo;
+
+  async function aplicarCupon() {
+    if (!cuponTexto.trim()) return;
+    setValidandoCupon(true);
+    setCuponMsg(null);
+    const r = await validarCupon(cuponTexto.trim(), subtotal, telefonoValido(telefono) ? telefono : undefined);
+    setValidandoCupon(false);
+    if (r.ok) {
+      setCupon({ codigo: r.codigo, tipo: r.tipo, valor: r.valor, minimo: r.minimo, descripcion: r.descripcion });
+      setCuponTexto('');
+    } else setCuponMsg(r.mensaje);
+  }
+
+  const errores: string[] = [];
+  if (!tiposDisponibles.includes(tipo)) errores.push(dispo(tipo).motivo || 'Esa forma de entrega no está disponible ahora');
+  for (const p of productosCarrito) {
+    const e = errorCondiciones(p, tipo, medio);
+    if (e) {
+      errores.push(e);
+      break;
+    }
+  }
+  if (nombre.trim().length < 2) errores.push('Ingresá tu nombre');
+  if (!telefonoValido(telefono)) errores.push('Revisá tu WhatsApp (código de área + número, ej. 341 555 1234)');
+  if (tipo === 'delivery') {
+    if (!dir.direccion.trim()) errores.push('Ingresá tu dirección');
+    if (dir.lat == null) errores.push('Marcá tu casa en el mapa');
+    else if (!zona) errores.push('Tu dirección está fuera de la zona de delivery');
+  }
+  if (!medio) errores.push('Elegí cómo vas a pagar');
+  const validCampos = validarCampos(config.campos_checkout || [], camposValores, tipo);
+  if (!validCampos.ok) errores.push(validCampos.error);
+  if (tot.cuponBloqueado) errores.push('Tu cupón no se combina con una promo del carrito. Sacá el cupón para aprovechar la promo.');
+  if (tot.faltaParaMinimo > 0) errores.push(`El pedido mínimo es de ${formatPesos(tot.minimo)}`);
+  const pagaConNum = Number(pagaCon.replace(/\D/g, '')) || 0;
+  if (medio === 'efectivo' && pagaConNum > 0 && pagaConNum < tot.total) errores.push('El monto con el que pagás es menor al total');
+
+  async function confirmar() {
+    setIntento(true);
+    setError(null);
+    if (errores.length || !medio) return;
+    setEnviando(true);
+    try {
+      localStorage.setItem(
+        CLAVE_CLIENTE,
+        JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo } satisfies DatosCliente)
+      );
+    } catch {
+      /* modo privado: no se recuerdan los datos */
+    }
+    const r = await crearPedido({
+      items,
+      tipo_entrega: tipo,
+      cliente_nombre: nombre,
+      cliente_telefono: telefono,
+      direccion: tipo === 'delivery' ? dir.direccion : undefined,
+      referencia: referencia || undefined,
+      lat: tipo === 'delivery' ? dir.lat : null,
+      lng: tipo === 'delivery' ? dir.lng : null,
+      medio_pago: medio,
+      paga_con: medio === 'efectivo' && pagaConNum > 0 ? pagaConNum : null,
+      cupon: cupon && !cuponNoAplica ? cupon.codigo : null,
+      nota: nota || undefined,
+      campos_extra: camposValores,
+      website,
+      mostrador,
+    });
+    if (!r.ok) {
+      setEnviando(false);
+      setError(r.mensaje);
+      return;
+    }
+    if (!mostrador) await medir('compra', { pedido_id: r.id, valor: r.total });
+    onExito();
+    if (r.redirigirA) window.location.href = r.redirigirA;
+    else router.push(`/seguimiento/${r.codigo}`);
+  }
+
+  return (
+    <Sheet
+      abierto={abierto}
+      onCerrar={() => !enviando && onCerrar()}
+      titulo={mostrador ? 'Pedido de mostrador' : 'Finalizar pedido'}
+      ancho="max-w-xl"
+      pie={
+        <div className="space-y-3">
+          {intento && errores.length > 0 && (
+            <p role="alert" className="rounded-xl bg-negative-bg px-4 py-2.5 text-sm text-negative">
+              {errores[0]}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="rounded-xl bg-negative-bg px-4 py-2.5 text-sm text-negative">
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={confirmar}
+            disabled={enviando || items.length === 0}
+            className="flex h-13 min-h-12 w-full items-center justify-between rounded-full bg-ink px-6 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgb(21_18_14/0.6)] transition-all active:scale-[0.98] disabled:opacity-50"
+          >
+            <span className="flex items-center gap-2">
+              {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
+              {enviando ? 'Enviando…' : medio === 'mercadopago' ? 'Ir a pagar' : 'Confirmar pedido'}
+            </span>
+            <span className="tabular-nums text-gold-light">{formatPesos(tot.total)}</span>
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-7">
+        {/* Entrega */}
+        {tiposHabilitados.length > 1 && (
+          <div>
+            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-alt p-1" role="radiogroup" aria-label="Forma de entrega">
+              {tiposHabilitados.map((t) => {
+                const ok = tiposDisponibles.includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={tipo === t}
+                    disabled={!ok}
+                    onClick={() => setTipo(t)}
+                    className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 ${
+                      tipo === t ? 'bg-ink text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {t === 'delivery' ? <Bike className="h-4 w-4" /> : <Store className="h-4 w-4" />}
+                    {t === 'delivery' ? 'Delivery' : 'Retiro en el local'}
+                  </button>
+                );
+              })}
+            </div>
+            {tiposHabilitados
+              .filter((t) => !tiposDisponibles.includes(t))
+              .map((t) => (
+                <p key={t} className="mt-1.5 text-xs text-text-muted">
+                  {dispo(t).motivo}
+                </p>
+              ))}
+          </div>
+        )}
+
+        <section className="space-y-4">
+          <h3 className="font-display text-xl text-text-primary">Tus datos</h3>
+          <Campo label="Nombre">
+            <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="name" placeholder="¿A nombre de quién?" className={inputCls} />
+          </Campo>
+          <Campo label="WhatsApp" hint="Te escribimos solo por tu pedido.">
+            <input
+              value={telefono}
+              onChange={(e) => setTelefono(e.target.value)}
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="341 555 1234"
+              className={inputCls}
+            />
+          </Campo>
+          {/* honeypot: invisible para personas */}
+          <input
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            name="website"
+            className="absolute -left-[9999px] h-0 w-0 opacity-0"
+          />
+        </section>
+
+        {tipo === 'delivery' ? (
+          <section className="space-y-4">
+            <h3 className="font-display text-xl text-text-primary">¿Dónde te lo llevamos?</h3>
+            <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} zonas={zonas} valor={dir} onChange={setDir} />
+            <Campo label="Referencias (opcional)">
+              <input
+                value={referencia}
+                onChange={(e) => setReferencia(e.target.value.slice(0, 200))}
+                placeholder="Piso, depto, timbre, portón negro…"
+                className={inputCls}
+              />
+            </Campo>
+          </section>
+        ) : (
+          <section className="rounded-2xl border border-border bg-surface-alt p-4">
+            <p className="text-sm font-semibold text-text-primary">Retirás en {config.direccion}</p>
+            <p className="mt-0.5 text-xs text-text-muted">Te avisamos cuando esté listo. Demora estimada: {config.demora_min} min.</p>
+          </section>
+        )}
+
+        {/* Pago */}
+        <section className="space-y-3">
+          <h3 className="font-display text-xl text-text-primary">¿Cómo pagás?</h3>
+          <div className="space-y-2" role="radiogroup" aria-label="Medio de pago">
+            {medios.map((m) => {
+              const Icon = m.icon;
+              const activo = medio === m.key;
+              const bloqueo = pagoBloqueado(m.key);
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={activo}
+                  disabled={!!bloqueo}
+                  onClick={() => setMedio(m.key)}
+                  className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all disabled:opacity-45 ${
+                    activo ? 'border-ink bg-ink text-white' : 'border-border hover:border-border-strong'
+                  }`}
+                >
+                  <Icon className={`h-5 w-5 ${activo ? 'text-gold-light' : 'text-gold-dark'}`} />
+                  <span className="flex-1">
+                    <span className="block text-[15px] font-semibold">{m.label}</span>
+                    <span className={`block text-xs ${activo ? 'text-white/60' : 'text-text-muted'}`}>
+                      {bloqueo ? `No disponible: ${bloqueo.nombre} no se paga así` : m.detalle}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {medio === 'efectivo' && (
+            <Campo label="¿Con cuánto pagás? (opcional)" hint="Así el cadete lleva el cambio justo.">
+              <input
+                value={pagaCon ? Number(pagaCon.replace(/\D/g, '')).toLocaleString('es-AR') : ''}
+                onChange={(e) => setPagaCon(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                inputMode="numeric"
+                placeholder={`Ej: ${(Math.ceil(tot.total / 10000) * 10000).toLocaleString('es-AR')}`}
+                className={inputCls}
+              />
+            </Campo>
+          )}
+        </section>
+
+        {/* Cupón */}
+        <section className="space-y-2">
+          {cupon ? (
+            <div className="flex items-center justify-between rounded-2xl border border-gold/40 bg-gold-bg/50 px-4 py-3">
+              <span className="flex items-center gap-2 text-sm">
+                <Tag className="h-4 w-4 text-gold-dark" />
+                <span>
+                  <strong className="text-text-primary">{cupon.codigo}</strong>
+                  <span className="block text-xs text-text-muted">
+                    {cuponNoAplica ? `Aplica desde ${formatPesos(cupon.minimo)}` : cupon.descripcion || 'Cupón aplicado'}
+                  </span>
+                </span>
+              </span>
+              <button type="button" onClick={() => setCupon(null)} aria-label="Quitar cupón" className="rounded-full p-1.5 text-text-muted hover:bg-surface">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <label htmlFor="rb-cupon" className="sr-only">
+                Cupón de descuento
+              </label>
+              <input
+                id="rb-cupon"
+                value={cuponTexto}
+                onChange={(e) => setCuponTexto(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), aplicarCupon())}
+                placeholder="¿Tenés un cupón?"
+                className={`${inputCls} flex-1 uppercase`}
+              />
+              <button
+                type="button"
+                onClick={aplicarCupon}
+                disabled={!cuponTexto.trim() || validandoCupon}
+                className="h-12 rounded-2xl border border-border px-4 text-sm font-semibold text-text-primary transition-colors hover:border-gold disabled:opacity-40"
+              >
+                {validandoCupon ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Aplicar'}
+              </button>
+            </div>
+          )}
+          {cuponMsg && <p className="text-xs font-medium text-negative">{cuponMsg}</p>}
+        </section>
+
+        {camposVisibles.length > 0 && (
+          <section className="space-y-4">
+            <h3 className="font-display text-xl text-text-primary">Un par de datos más</h3>
+            {camposVisibles.map((c) => (
+              <Campo key={c.id} label={`${c.etiqueta}${c.obligatorio ? '' : ' (opcional)'}`}>
+                {c.tipo === 'opciones' ? (
+                  <select
+                    value={camposValores[c.id] || ''}
+                    onChange={(e) => setCamposValores((v) => ({ ...v, [c.id]: e.target.value }))}
+                    className={inputCls}
+                  >
+                    <option value="">Elegí una opción</option>
+                    {(c.opciones || []).map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    value={camposValores[c.id] || ''}
+                    onChange={(e) => setCamposValores((v) => ({ ...v, [c.id]: e.target.value.slice(0, 300) }))}
+                    inputMode={c.tipo === 'numero' ? 'decimal' : 'text'}
+                    className={inputCls}
+                  />
+                )}
+              </Campo>
+            ))}
+          </section>
+        )}
+
+        <Campo label="Nota para el local (opcional)">
+          <textarea
+            value={nota}
+            onChange={(e) => setNota(e.target.value.slice(0, 300))}
+            rows={2}
+            placeholder="Algo que tengamos que saber"
+            className="w-full resize-none rounded-2xl border border-border bg-surface-alt px-4 py-3 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none"
+          />
+        </Campo>
+
+        {/* Resumen */}
+        <section className="rounded-2xl bg-surface-alt p-4 text-[15px]">
+          <div className="flex justify-between py-1">
+            <span className="text-text-secondary">Productos</span>
+            <span className="tabular-nums">{formatPesos(tot.subtotal)}</span>
+          </div>
+          {promosAplicadas.map((pr) => (
+            <div key={pr.id} className="flex justify-between py-1 text-positive">
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4" /> {pr.nombre}
+              </span>
+              <span className="tabular-nums">−{formatPesos(pr.descuento)}</span>
+            </div>
+          ))}
+          {tot.descuento > 0 && (
+            <div className="flex justify-between py-1 text-positive">
+              <span>Cupón</span>
+              <span className="tabular-nums">−{formatPesos(tot.descuento)}</span>
+            </div>
+          )}
+          {tipo === 'delivery' && (
+            <div className="flex justify-between py-1">
+              <span className="text-text-secondary">Envío{zona ? ` · ${zona.nombre}` : ''}</span>
+              <span className="tabular-nums">{zona ? (tot.envio === 0 ? 'Gratis' : formatPesos(tot.envio)) : '—'}</span>
+            </div>
+          )}
+          <div className="mt-2 flex justify-between border-t border-border pt-3 text-lg font-semibold">
+            <span>Total</span>
+            <span className="tabular-nums">{formatPesos(tot.total)}</span>
+          </div>
+          {tot.faltaParaMinimo > 0 && (
+            <p className="mt-2 text-xs text-warning">
+              Te faltan {formatPesos(tot.faltaParaMinimo)} para el mínimo de {formatPesos(tot.minimo)}.
+            </p>
+          )}
+        </section>
+      </div>
+    </Sheet>
+  );
+}

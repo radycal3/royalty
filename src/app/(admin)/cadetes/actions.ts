@@ -573,3 +573,34 @@ export async function obtenerHistorialSemanas(hastaViernes: string, cantidad = 8
   for (const s of semanas.values()) s.costoTotal = s.pagosCadetes + s.costoEmpresa + s.costoRoyals;
   return [...semanas.values()];
 }
+
+// ─── Viajes desde la tienda propia ────────────────────────────────────────
+// Suma, por cadete y noche (Vie/Sáb/Dom), los viajes de los pedidos de la
+// tienda que ese cadete entregó. Cada pedido vale los viajes de su zona
+// (congelados al pedir). No guarda nada: precarga la grilla para revisar.
+
+export type ViajesTienda = { equipoId: string; nombre: string; noche: 0 | 1 | 2; viajes: number; pedidos: number };
+
+export async function obtenerViajesTienda(viernes: string): Promise<ViajesTienda[]> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+  const fechas = [viernes, sumarDias(viernes, 1), sumarDias(viernes, 2)];
+  const { data, error } = await admin
+    .from('tienda_pedidos')
+    .select('cadete_id, fecha_operativa, viajes, equipo:cadete_id(nombre)')
+    .eq('estado', 'entregado')
+    .eq('tipo_entrega', 'delivery')
+    .not('cadete_id', 'is', null)
+    .in('fecha_operativa', fechas);
+  if (error) throw new Error(error.message);
+  const acc = new Map<string, ViajesTienda>();
+  for (const p of data || []) {
+    const noche = fechas.indexOf(p.fecha_operativa) as 0 | 1 | 2;
+    const k = `${p.cadete_id}|${noche}`;
+    const v = acc.get(k) ?? { equipoId: p.cadete_id as string, nombre: (p as any).equipo?.nombre ?? '', noche, viajes: 0, pedidos: 0 };
+    v.viajes += Number(p.viajes) || 0;
+    v.pedidos += 1;
+    acc.set(k, v);
+  }
+  return Array.from(acc.values());
+}

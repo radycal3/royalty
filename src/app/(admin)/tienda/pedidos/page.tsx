@@ -1,0 +1,1366 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  BellRing,
+  Bike,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  Map as MapIcon,
+  Pencil,
+  SquareCheck,
+  Tag,
+  Wallet,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Printer,
+  RefreshCw,
+  ShoppingBag,
+  Store,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { Badge, Button, Modal, PageHeader, SidePanel, Skeleton, useToast } from '@/components/ui';
+import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
+import { ESTADOS_LABEL, type EstadoPedido } from '@/lib/tienda/tipos';
+import {
+  asignarCadete,
+  cambiarEstado,
+  duplicarPedido,
+  guardarEtiquetas,
+  guardarNotaInterna,
+  marcarPagado,
+  moverPedidos,
+  obtenerTablero,
+  reintentarVolcado,
+  type CadeteActivo,
+  type PedidoTablero,
+  type Tablero,
+} from './actions';
+import { cobrarPedido, devolverCobro } from '../caja/actions';
+import { ModalEditar } from './EditarPedido';
+import { ModalExportar } from './ExportarPedidos';
+import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Filtros';
+import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
+
+const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
+  ssr: false,
+  loading: () => <div className="h-80 w-full animate-pulse rounded-2xl bg-surface-sunken" />,
+});
+
+// ─── Helpers ─────────────────────────────────────────────────────────────
+
+function sumarDias(fecha: string, dias: number) {
+  const d = new Date(fecha + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function labelNoche(fecha: string) {
+  const d = new Date(fecha + 'T12:00:00');
+  return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`;
+}
+
+function hora(iso: string | null) {
+  if (!iso) return '';
+  return new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).format(
+    new Date(iso)
+  );
+}
+
+function minutosDesde(iso: string, ahora: number) {
+  return Math.max(0, Math.floor((ahora - new Date(iso).getTime()) / 60000));
+}
+
+const MOTIVOS = ['Cliente se arrepintió', 'Sin stock', 'Dirección inválida', 'No se recibió el pago', 'Pedido duplicado', 'Otro'];
+
+type Columna = { key: EstadoPedido; titulo: string; tono: string };
+const COLUMNAS: Columna[] = [
+  { key: 'nuevo', titulo: 'Nuevos', tono: 'bg-gold' },
+  { key: 'preparando', titulo: 'En preparación', tono: 'bg-warning' },
+  { key: 'listo', titulo: 'Listos', tono: 'bg-positive' },
+  { key: 'en_camino', titulo: 'En camino', tono: 'bg-brand' },
+  { key: 'entregado', titulo: 'Entregados', tono: 'bg-text-muted' },
+];
+
+function siguiente(p: PedidoTablero): { estado: EstadoPedido; label: string } | null {
+  switch (p.estado) {
+    case 'nuevo':
+      return { estado: 'preparando', label: 'Aceptar' };
+    case 'preparando':
+      return { estado: 'listo', label: 'Listo' };
+    case 'listo':
+      return p.tipo_entrega === 'delivery' ? { estado: 'en_camino', label: 'Despachar' } : { estado: 'entregado', label: 'Entregado' };
+    case 'en_camino':
+      return { estado: 'entregado', label: 'Entregado' };
+    default:
+      return null;
+  }
+}
+
+function mensajeEstado(p: PedidoTablero, origen: string) {
+  const link = `${origen}/seguimiento/${p.codigo}`;
+  const nombre = p.cliente_nombre.split(' ')[0];
+  const textos: Partial<Record<EstadoPedido, string>> = {
+    nuevo: `¡Hola ${nombre}! Recibimos tu pedido #${p.numero} 👑`,
+    preparando: `¡Hola ${nombre}! Tu pedido #${p.numero} ya está en preparación 🍔`,
+    listo:
+      p.tipo_entrega === 'retiro'
+        ? `¡Hola ${nombre}! Tu pedido #${p.numero} está listo para retirar 👑`
+        : `¡Hola ${nombre}! Tu pedido #${p.numero} está listo y sale en unos minutos 🛵`,
+    en_camino: `¡Hola ${nombre}! Tu pedido #${p.numero} va en camino${p.cadete_nombre ? ` con ${p.cadete_nombre}` : ''} 🛵 Seguilo en vivo acá:`,
+    entregado: `¡Gracias ${nombre}! Esperamos que disfrutes tu pedido #${p.numero} 👑`,
+  };
+  return `${textos[p.estado] ?? `Pedido #${p.numero}`}\n${link}`;
+}
+
+// ─── Sonido de pedido nuevo (Web Audio, sin archivos) ────────────────────
+
+function useCampana() {
+  const ctxRef = useRef<AudioContext | null>(null);
+  const [bloqueado, setBloqueado] = useState(false);
+
+  const asegurar = useCallback(() => {
+    if (typeof window === 'undefined') return null;
+    if (!ctxRef.current) {
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return null;
+      ctxRef.current = new AC();
+    }
+    setBloqueado(ctxRef.current.state === 'suspended');
+    return ctxRef.current;
+  }, []);
+
+  const activar = useCallback(async () => {
+    const ctx = asegurar();
+    if (ctx && ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    setBloqueado(ctx?.state === 'suspended');
+  }, [asegurar]);
+
+  const sonar = useCallback(() => {
+    const ctx = asegurar();
+    if (!ctx || ctx.state === 'suspended') return;
+    const t0 = ctx.currentTime;
+    // Tres notas ascendentes, tipo campana
+    [880, 1175, 1568].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      const t = t0 + i * 0.16;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.6);
+    });
+  }, [asegurar]);
+
+  useEffect(() => {
+    asegurar();
+    const desbloquear = () => activar();
+    window.addEventListener('pointerdown', desbloquear, { once: true });
+    return () => window.removeEventListener('pointerdown', desbloquear);
+  }, [asegurar, activar]);
+
+  return { sonar, activar, bloqueado };
+}
+
+// ─── Página ──────────────────────────────────────────────────────────────
+
+export default function CentroPedidosPage() {
+  const { show: showToast, Toast } = useToast();
+  const [tablero, setTablero] = useState<Tablero | null>(null);
+  const [fecha, setFecha] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ahora, setAhora] = useState(() => Date.now());
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const [cancelando, setCancelando] = useState<PedidoTablero | null>(null);
+  const [verCancelados, setVerCancelados] = useState(false);
+  const [verMapa, setVerMapa] = useState(false);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [sonidoOn, setSonidoOn] = useState(true);
+  const [sinVer, setSinVer] = useState<string[]>([]);
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS);
+  const [seleccionando, setSeleccionando] = useState(false);
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  const [editando, setEditando] = useState<PedidoTablero | null>(null);
+  const [exportando, setExportando] = useState(false);
+  const [moviendo, setMoviendo] = useState(false);
+  const vistos = useRef<Set<string> | null>(null);
+  const reqId = useRef(0);
+  const { sonar, activar, bloqueado } = useCampana();
+
+  const cargar = useCallback(
+    async (f: string | null) => {
+      const id = ++reqId.current;
+      try {
+        const t = await obtenerTablero(f ?? undefined);
+        if (id !== reqId.current) return;
+        setTablero(t);
+        setError(null);
+        // Detectar pedidos nuevos (solo mirando la noche actual)
+        if (t.fecha === t.hoy) {
+          const nuevos = t.pedidos.filter((p) => p.estado === 'nuevo').map((p) => p.id);
+          if (vistos.current === null) {
+            // primera carga: lo que ya estaba no suena
+            vistos.current = new Set(t.pedidos.map((p) => p.id));
+          } else {
+            const recien = nuevos.filter((x) => !vistos.current!.has(x));
+            if (recien.length) {
+              recien.forEach((x) => vistos.current!.add(x));
+              setSinVer((s) => Array.from(new Set([...s, ...recien])));
+            }
+          }
+          // Si ya se aceptaron/cancelaron, dejan de alertar
+          setSinVer((s) => s.filter((x) => nuevos.includes(x)));
+        }
+      } catch (e) {
+        if (id !== reqId.current) return;
+        setError(e instanceof Error ? e.message : 'Error al cargar los pedidos');
+      }
+    },
+    []
+  );
+
+  // Carga inicial + polling cada 4s (pausa con la pestaña oculta)
+  useEffect(() => {
+    cargar(fecha);
+    const tick = () => {
+      if (document.visibilityState === 'visible') cargar(fecha);
+    };
+    const iv = setInterval(tick, 4000);
+    const onVis = () => document.visibilityState === 'visible' && cargar(fecha);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [fecha, cargar]);
+
+  // Reloj para los minutos transcurridos
+  useEffect(() => {
+    const iv = setInterval(() => setAhora(Date.now()), 20000);
+    return () => clearInterval(iv);
+  }, []);
+
+  // Campana repetida mientras haya pedidos sin ver
+  useEffect(() => {
+    if (!sinVer.length || !sonidoOn) return;
+    sonar();
+    const iv = setInterval(sonar, 6000);
+    return () => clearInterval(iv);
+  }, [sinVer.length, sonidoOn, sonar]);
+
+  // Título de la pestaña
+  useEffect(() => {
+    const base = 'Pedidos · Royalty';
+    document.title = sinVer.length ? `(${sinVer.length}) Nuevo${sinVer.length > 1 ? 's' : ''} pedido${sinVer.length > 1 ? 's' : ''}` : base;
+    return () => {
+      document.title = base;
+    };
+  }, [sinVer.length]);
+
+  const pedidos = tablero?.pedidos ?? [];
+  const visibles = useMemo(() => filtrarPedidos(pedidos, filtros), [pedidos, filtros]);
+  const etiquetasUsadas = useMemo(() => Array.from(new Set(pedidos.flatMap((p) => p.etiquetas))).sort(), [pedidos]);
+  const porEstado = useMemo(() => {
+    const m = new Map<EstadoPedido, PedidoTablero[]>();
+    for (const c of [...COLUMNAS.map((c) => c.key), 'cancelado' as EstadoPedido]) m.set(c, []);
+    for (const p of visibles) m.get(p.estado)?.push(p);
+    // Entregados: lo último arriba
+    m.get('entregado')?.sort((a, b) => (b.entregado_at || '').localeCompare(a.entregado_at || ''));
+    return m;
+  }, [visibles]);
+  const detalle = pedidos.find((p) => p.id === abierto) ?? null;
+
+  async function ejecutar(id: string, fn: () => Promise<{ ok: boolean; mensaje?: string }>, exito?: string): Promise<boolean> {
+    setOcupado(id);
+    try {
+      const r = await fn();
+      if (!r.ok) showToast(r.mensaje || 'No se pudo completar', 'error');
+      else if (exito) showToast(exito);
+      await cargar(fecha);
+      return r.ok;
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Error', 'error');
+      return false;
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  /** Cambio de estado + impresión automática configurada en este dispositivo. */
+  async function moverConImpresion(p: PedidoTablero, estado: EstadoPedido, extra: { cadeteId?: string | null; motivo?: string } = {}) {
+    const imp = estado === 'cancelado' ? null : prepararImpresion(estado);
+    const ok = await ejecutar(p.id, () => cambiarEstado(p.id, estado, extra));
+    if (ok) imp?.imprimir(p.id);
+    else imp?.cancelar();
+    return ok;
+  }
+
+  function alternarSeleccion(id: string) {
+    setSeleccion((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+
+  async function moverSeleccion(estado: EstadoPedido) {
+    setMoviendo(true);
+    try {
+      const r = await moverPedidos(Array.from(seleccion), estado);
+      if (r.errores.length) {
+        showToast(
+          `${r.movidos} movido${r.movidos === 1 ? '' : 's'}. No se pudo: ${r.errores.map((e) => `${e.numero ? '#' + e.numero : ''} ${e.mensaje}`).join('; ')}`,
+          'error'
+        );
+      } else {
+        showToast(`${r.movidos} pedido${r.movidos === 1 ? '' : 's'} movido${r.movidos === 1 ? '' : 's'} a ${ESTADOS_LABEL[estado]}`);
+      }
+      setSeleccion(new Set());
+      setSeleccionando(false);
+      await cargar(fecha);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Error', 'error');
+    } finally {
+      setMoviendo(false);
+    }
+  }
+
+  function avanzar(p: PedidoTablero, cadeteId?: string) {
+    const sig = siguiente(p);
+    if (!sig) return;
+    if (sig.estado === 'en_camino' && !(cadeteId || p.cadete_id)) {
+      showToast('Elegí un cadete para despacharlo', 'error');
+      return;
+    }
+    setSinVer((s) => s.filter((x) => x !== p.id));
+    moverConImpresion(p, sig.estado, { cadeteId: cadeteId || p.cadete_id });
+  }
+
+  function verNuevos() {
+    setSinVer([]);
+    document.getElementById('col-nuevo')?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+  }
+
+  const r = tablero?.resumen;
+  const esHoy = !!tablero && tablero.fecha === tablero.hoy;
+
+  return (
+    <div className="space-y-5 pb-10">
+      <Toast />
+      <PageHeader
+        eyebrow="Tienda online"
+        title="Centro de pedidos"
+        description="Los pedidos de la tienda llegan solos, con sonido. Aceptá, despachá con un cadete y avisale al cliente por WhatsApp."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-2xl border border-border bg-surface p-1 shadow-[var(--shadow-card)]">
+              <button
+                onClick={() => tablero && setFecha(sumarDias(tablero.fecha, -1))}
+                aria-label="Noche anterior"
+                className="rounded-xl p-2 text-text-secondary hover:bg-surface-alt hover:text-text-primary"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="min-w-[124px] px-1 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">{esHoy ? 'Esta noche' : 'Noche'}</p>
+                <p className="text-sm font-semibold capitalize text-text-primary">{tablero ? labelNoche(tablero.fecha) : '—'}</p>
+              </div>
+              <button
+                onClick={() => tablero && setFecha(sumarDias(tablero.fecha, 1))}
+                disabled={esHoy}
+                aria-label="Noche siguiente"
+                className="rounded-xl p-2 text-text-secondary hover:bg-surface-alt hover:text-text-primary disabled:opacity-30"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              {!esHoy && tablero && (
+                <button onClick={() => setFecha(null)} className="rounded-xl px-3 py-2 text-xs font-semibold text-brand hover:bg-gold-bg">
+                  Hoy
+                </button>
+              )}
+            </div>
+            <button
+              onClick={() => (bloqueado ? activar() : setSonidoOn((s) => !s))}
+              aria-label={sonidoOn ? 'Silenciar' : 'Activar sonido'}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                bloqueado
+                  ? 'animate-pulse border-gold bg-gold-bg text-gold-dark'
+                  : sonidoOn
+                    ? 'border-border bg-surface text-text-secondary hover:text-text-primary'
+                    : 'border-negative/30 bg-negative-bg text-negative'
+              }`}
+            >
+              {sonidoOn && !bloqueado ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              {bloqueado ? 'Activar sonido' : sonidoOn ? 'Sonido' : 'Silenciado'}
+            </button>
+            <AutoImpresionConfig />
+            <Button variant="secondary" onClick={() => setVerMapa((v) => !v)}>
+              <MapIcon className="h-4 w-4" /> {verMapa ? 'Ocultar mapa' : 'Mapa en vivo'}
+            </Button>
+            <Button variant="secondary" onClick={() => setExportando(true)} disabled={!tablero}>
+              <Download className="h-4 w-4" /> Excel
+            </Button>
+            <Link href="/tienda/caja">
+              <Button variant="secondary">
+                <Wallet className="h-4 w-4" /> Caja
+              </Button>
+            </Link>
+            <a href="/pedir?mostrador=1" target="_blank" rel="noopener noreferrer">
+              <Button variant="gold">
+                <Plus className="h-4 w-4" /> Nuevo pedido
+              </Button>
+            </a>
+          </div>
+        }
+      />
+
+      {error && <div className="rounded-2xl border border-negative/20 bg-negative-bg px-4 py-3 text-sm text-negative">{error}</div>}
+
+      {/* Alerta de pedidos nuevos */}
+      {sinVer.length > 0 && (
+        <button
+          onClick={verNuevos}
+          className="animate-fade-up flex w-full items-center gap-3 rounded-2xl bg-ink px-5 py-4 text-left text-white shadow-[var(--shadow-pop)] ring-1 ring-gold/40"
+        >
+          <span className="flex h-10 w-10 shrink-0 animate-pulse items-center justify-center rounded-full bg-gold text-ink">
+            <BellRing className="h-5 w-5" />
+          </span>
+          <span className="flex-1">
+            <span className="block font-display text-xl">
+              {sinVer.length === 1 ? '¡Entró un pedido nuevo!' : `¡Entraron ${sinVer.length} pedidos nuevos!`}
+            </span>
+            <span className="text-sm text-white/60">Tocá para verlos y frenar el sonido</span>
+          </span>
+          <span className="rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-ink">Ver</span>
+        </button>
+      )}
+
+      {/* Resumen */}
+      {!tablero ? (
+        <Skeleton className="h-20 rounded-2xl" />
+      ) : (
+        r && (
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              { l: 'Pedidos', v: String(r.pedidos), h: `${r.delivery} delivery · ${r.retiro} retiro` },
+              { l: 'Ventas', v: formatPesos(r.ventas), h: r.cancelados ? `${r.cancelados} cancelado${r.cancelados > 1 ? 's' : ''}` : 'sin cancelados' },
+              { l: 'Ticket promedio', v: formatPesos(r.ticket), h: 'por pedido' },
+              { l: 'Efectivo', v: formatPesos(r.efectivo), h: 'a cobrar / cobrado' },
+              { l: 'Transf. / MP', v: formatPesos(r.digital), h: 'pagos digitales' },
+              {
+                l: 'Sin confirmar pago',
+                v: String(r.pendientesCobro),
+                h: r.pendientesCobro ? formatPesos(r.montoPendiente) : 'todo al día',
+                alerta: r.pendientesCobro > 0,
+              },
+            ].map((s) => (
+              <div key={s.l} className="bg-surface px-4 py-3">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">{s.l}</p>
+                <p className={`mt-0.5 text-lg font-semibold tabular-nums ${s.alerta ? 'text-warning' : 'text-text-primary'}`}>{s.v}</p>
+                <p className="text-[11px] text-text-muted">{s.h}</p>
+              </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {/* Mapa en vivo */}
+      {verMapa && tablero && <MapaEnVivo tablero={tablero} ahora={ahora} />}
+
+      {/* Búsqueda, filtros y selección */}
+      {tablero && (
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <div className="flex-1">
+            <BarraFiltros
+              filtros={filtros}
+              onChange={setFiltros}
+              cadetes={tablero.cadetes}
+              etiquetas={etiquetasUsadas}
+              visibles={visibles.length}
+              total={pedidos.length}
+            />
+          </div>
+          <Button
+            variant={seleccionando ? 'primary' : 'secondary'}
+            onClick={() => {
+              setSeleccionando((v) => !v);
+              setSeleccion(new Set());
+            }}
+          >
+            <SquareCheck className="h-4 w-4" /> {seleccionando ? 'Listo' : 'Seleccionar'}
+          </Button>
+        </div>
+      )}
+
+      {/* Kanban */}
+      {!tablero ? (
+        <div className="grid gap-3 lg:grid-cols-5">
+          {COLUMNAS.map((c) => (
+            <Skeleton key={c.key} className="h-96 rounded-2xl" />
+          ))}
+        </div>
+      ) : (
+        <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+          <div className="grid min-w-[1100px] grid-cols-5 gap-3">
+            {COLUMNAS.map((c) => {
+              const lista = porEstado.get(c.key) || [];
+              return (
+                <section key={c.key} id={`col-${c.key}`} className="flex min-h-[420px] flex-col rounded-2xl border border-border bg-surface-alt/70">
+                  <header className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                      <span className={`h-2 w-2 rounded-full ${c.tono}`} />
+                      {c.titulo}
+                    </span>
+                    <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold tabular-nums text-text-secondary ring-1 ring-border">
+                      {lista.length}
+                    </span>
+                  </header>
+                  <div className="flex-1 space-y-2.5 p-2.5">
+                    {lista.length === 0 ? (
+                      <p className="px-2 py-8 text-center text-xs text-text-muted">
+                        {c.key === 'nuevo' && esHoy ? 'Esperando pedidos…' : 'Nada por acá'}
+                      </p>
+                    ) : (
+                      lista.map((p) => (
+                        <TarjetaPedido
+                          key={p.id}
+                          p={p}
+                          ahora={ahora}
+                          cadetes={tablero.cadetes}
+                          destacado={sinVer.includes(p.id)}
+                          ocupado={ocupado === p.id}
+                          seleccionable={seleccionando}
+                          seleccionado={seleccion.has(p.id)}
+                          onSeleccionar={() => alternarSeleccion(p.id)}
+                          onAbrir={() => {
+                            if (seleccionando) {
+                              alternarSeleccion(p.id);
+                              return;
+                            }
+                            setAbierto(p.id);
+                            setSinVer((s) => s.filter((x) => x !== p.id));
+                          }}
+                          onAvanzar={(cad) => avanzar(p, cad)}
+                        />
+                      ))
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Cancelados */}
+      {tablero && (porEstado.get('cancelado')?.length ?? 0) > 0 && (
+        <div className="rounded-2xl border border-border bg-surface">
+          <button onClick={() => setVerCancelados((v) => !v)} className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-text-secondary">
+            <span>Cancelados ({porEstado.get('cancelado')!.length})</span>
+            <ChevronDown className={`h-4 w-4 transition-transform ${verCancelados ? 'rotate-180' : ''}`} />
+          </button>
+          {verCancelados && (
+            <ul className="divide-y divide-border/60 border-t border-border">
+              {porEstado.get('cancelado')!.map((p) => (
+                <li key={p.id}>
+                  <button onClick={() => setAbierto(p.id)} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-surface-alt">
+                    <span>
+                      <span className="font-semibold text-text-primary">#{p.numero}</span> · {p.cliente_nombre}
+                      <span className="ml-2 text-xs text-text-muted">{p.cancelado_motivo}</span>
+                    </span>
+                    <span className="tabular-nums text-text-muted line-through">{formatPesos(p.total)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <DetallePedido
+        p={detalle}
+        cadetes={tablero?.cadetes ?? []}
+        ocupado={!!detalle && ocupado === detalle.id}
+        onClose={() => setAbierto(null)}
+        onAvanzar={(cad) => detalle && avanzar(detalle, cad)}
+        onEstado={(estado) => detalle && moverConImpresion(detalle, estado)}
+        onCadete={(cad) => detalle && ejecutar(detalle.id, () => asignarCadete(detalle.id, cad), cad ? 'Cadete asignado' : 'Cadete quitado')}
+        onPagado={(v) => detalle && ejecutar(detalle.id, () => marcarPagado(detalle.id, v), v ? 'Marcado como pagado' : 'Marcado como no pagado')}
+        onNota={(t) => detalle && ejecutar(detalle.id, () => guardarNotaInterna(detalle.id, t), 'Nota guardada')}
+        onReintentar={() => detalle && ejecutar(detalle.id, () => reintentarVolcado(detalle.id), 'Pedido pasado al sistema')}
+        onCancelar={() => detalle && setCancelando(detalle)}
+        onEditar={() => detalle && setEditando(detalle)}
+        onDuplicar={() =>
+          detalle &&
+          ejecutar(detalle.id, async () => {
+            const r = await duplicarPedido(detalle.id);
+            if (r.ok) showToast(`Copia creada: pedido #${r.numero}`);
+            return r;
+          })
+        }
+        onCobrar={(medio) => detalle && ejecutar(detalle.id, () => cobrarPedido(detalle.id, medio), 'Cobro registrado en caja')}
+        onDevolver={() => detalle && ejecutar(detalle.id, () => devolverCobro(detalle.id), 'Devolución registrada en caja')}
+        onEtiquetas={(lista) => detalle && ejecutar(detalle.id, () => guardarEtiquetas(detalle.id, lista))}
+      />
+
+      <ModalEditar
+        p={editando}
+        onClose={() => setEditando(null)}
+        onGuardado={async (msg) => {
+          setEditando(null);
+          showToast(msg);
+          await cargar(fecha);
+        }}
+      />
+
+      <ModalExportar abierto={exportando} noche={tablero?.fecha ?? ''} onClose={() => setExportando(false)} onError={(m) => showToast(m, 'error')} />
+
+      {/* Barra de acciones en lote */}
+      {seleccionando && seleccion.size > 0 && (
+        <div className="animate-fade-up fixed inset-x-0 bottom-4 z-40 mx-auto flex w-[min(96vw,760px)] flex-wrap items-center gap-2 rounded-2xl bg-ink px-4 py-3 text-white shadow-[var(--shadow-pop)] ring-1 ring-gold/30 print:hidden">
+          <span className="mr-1 text-sm font-semibold">
+            {seleccion.size} seleccionado{seleccion.size === 1 ? '' : 's'} · Mover a:
+          </span>
+          {(['preparando', 'listo', 'en_camino', 'entregado'] as EstadoPedido[]).map((e) => (
+            <button
+              key={e}
+              disabled={moviendo}
+              onClick={() => moverSeleccion(e)}
+              className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-gold hover:text-ink disabled:opacity-40"
+            >
+              {ESTADOS_LABEL[e]}
+            </button>
+          ))}
+          <button onClick={() => setSeleccion(new Set())} className="ml-auto text-xs text-white/60 hover:text-white">
+            Limpiar
+          </button>
+        </div>
+      )}
+
+      <ModalCancelar
+        p={cancelando}
+        onClose={() => setCancelando(null)}
+        onConfirmar={async (motivo, devolver) => {
+          const p = cancelando;
+          if (!p) return;
+          setCancelando(null);
+          const ok = await ejecutar(p.id, () => cambiarEstado(p.id, 'cancelado', { motivo }), `Pedido #${p.numero} cancelado`);
+          if (ok && devolver) await ejecutar(p.id, () => devolverCobro(p.id), 'Devolución registrada en caja');
+        }}
+      />
+    </div>
+  );
+}
+
+// ─── Tarjeta ─────────────────────────────────────────────────────────────
+
+function BadgePago({ p }: { p: PedidoTablero }) {
+  if (p.pagado) return <Badge color="green">Pagado</Badge>;
+  if (p.medio_pago === 'efectivo') return <Badge color="gray">Efectivo{p.paga_con ? ` · paga con ${formatPesos(p.paga_con)}` : ''}</Badge>;
+  if (p.medio_pago === 'transferencia') return <Badge color="yellow">Transferencia pendiente</Badge>;
+  return <Badge color="yellow">MercadoPago pendiente</Badge>;
+}
+
+function TarjetaPedido({
+  p,
+  ahora,
+  cadetes,
+  destacado,
+  ocupado,
+  seleccionable,
+  seleccionado,
+  onSeleccionar,
+  onAbrir,
+  onAvanzar,
+}: {
+  p: PedidoTablero;
+  ahora: number;
+  cadetes: CadeteActivo[];
+  destacado: boolean;
+  ocupado: boolean;
+  seleccionable: boolean;
+  seleccionado: boolean;
+  onSeleccionar: () => void;
+  onAbrir: () => void;
+  onAvanzar: (cadeteId?: string) => void;
+}) {
+  const [cadeteSel, setCadeteSel] = useState<string>(p.cadete_id ?? '');
+  useEffect(() => setCadeteSel(p.cadete_id ?? ''), [p.cadete_id]);
+  const sig = siguiente(p);
+  const abiertoAun = p.estado !== 'entregado' && p.estado !== 'cancelado';
+  const min = minutosDesde(p.created_at, ahora);
+  const tonoMin = !abiertoAun ? 'text-text-muted' : min > 25 ? 'text-negative' : min > 15 ? 'text-warning' : 'text-text-muted';
+  const unidades = p.items.reduce((a, i) => a + i.cantidad, 0);
+  const pideCadete = sig?.estado === 'en_camino';
+
+  return (
+    <article
+      className={`group rounded-xl border bg-surface shadow-[var(--shadow-card)] transition-all ${
+        seleccionado
+          ? 'border-ink ring-2 ring-ink/30'
+          : destacado
+            ? 'animate-glow border-gold ring-2 ring-gold/40'
+            : 'border-border hover:border-border-strong'
+      }`}
+    >
+      <button onClick={onAbrir} className="block w-full px-3.5 pt-3 text-left">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-[15px] font-bold text-text-primary">
+            {seleccionable && (
+              <input
+                type="checkbox"
+                checked={seleccionado}
+                onChange={onSeleccionar}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Seleccionar pedido ${p.numero}`}
+                className="h-4 w-4 accent-[var(--color-ink)]"
+              />
+            )}
+            #{p.numero}
+            {p.origen === 'mostrador' && <Store className="h-3.5 w-3.5 text-text-muted" aria-label="Mostrador" />}
+          </span>
+          <span className={`flex items-center gap-1 text-xs font-semibold tabular-nums ${tonoMin}`}>
+            <Clock className="h-3 w-3" />
+            {abiertoAun ? `${min} min` : hora(p.entregado_at || p.created_at)}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-sm font-medium text-text-primary">{p.cliente_nombre}</p>
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary">
+          {p.tipo_entrega === 'delivery' ? (
+            <>
+              <Bike className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {p.zona_nombre ?? 'Delivery'}
+                {p.direccion ? ` · ${p.direccion}` : ''}
+              </span>
+            </>
+          ) : (
+            <>
+              <ShoppingBag className="h-3.5 w-3.5 shrink-0" /> Retira en el local
+            </>
+          )}
+        </p>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-xs text-text-muted">
+            {unidades} {unidades === 1 ? 'producto' : 'productos'}
+          </span>
+          <span className="text-[15px] font-semibold tabular-nums text-text-primary">{formatPesos(p.total)}</span>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <BadgePago p={p} />
+          {p.cadete_nombre && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-gold-bg px-2 py-0.5 text-[11px] font-semibold text-gold-dark">
+              <Bike className="h-3 w-3" /> {p.cadete_nombre}
+            </span>
+          )}
+          {p.nota && <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning">Con nota</span>}
+          {p.etiquetas.map((t) => (
+            <span key={t} className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-white">
+              <Tag className="h-2.5 w-2.5" /> {t}
+            </span>
+          ))}
+          {p.aviso_volcado && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-negative-bg px-2 py-0.5 text-[11px] font-semibold text-negative">
+              <AlertTriangle className="h-3 w-3" /> Revisar
+            </span>
+          )}
+        </div>
+      </button>
+
+      {sig && !seleccionable && (
+        <div className="mt-3 space-y-2 border-t border-border/70 px-3.5 py-2.5">
+          {pideCadete && (
+            <select
+              value={cadeteSel}
+              onChange={(e) => setCadeteSel(e.target.value)}
+              aria-label="Cadete"
+              className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs focus:border-gold focus:outline-none"
+            >
+              <option value="">Elegí cadete…</option>
+              {cadetes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                  {c.en_camino ? ` (${c.en_camino} en camino)` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button
+            size="sm"
+            variant={p.estado === 'nuevo' ? 'gold' : 'primary'}
+            className="w-full"
+            loading={ocupado}
+            disabled={pideCadete && !cadeteSel}
+            onClick={() => onAvanzar(pideCadete ? cadeteSel : undefined)}
+          >
+            {sig.label}
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
+      {(!sig || seleccionable) && <div className="h-3" />}
+    </article>
+  );
+}
+
+// ─── Detalle ─────────────────────────────────────────────────────────────
+
+const ETIQUETA_EVENTO: Record<string, string> = {
+  ...ESTADOS_LABEL,
+  cadete: 'Cadete',
+  pago: 'Pago',
+  error_volcado: 'Error al pasar al sistema',
+  aviso_volcado: 'Aviso del sistema',
+  volcado_ok: 'Pasado al sistema',
+  editado: 'Editado',
+  pagado: 'Pagado (MercadoPago)',
+};
+
+const ETIQUETAS_RAPIDAS = ['VIP', 'Reclamo', 'Demora', 'Regalo', 'Cliente nuevo'];
+
+function DetallePedido({
+  p,
+  cadetes,
+  ocupado,
+  onClose,
+  onAvanzar,
+  onEstado,
+  onCadete,
+  onPagado,
+  onNota,
+  onReintentar,
+  onCancelar,
+  onEditar,
+  onDuplicar,
+  onCobrar,
+  onDevolver,
+  onEtiquetas,
+}: {
+  p: PedidoTablero | null;
+  cadetes: CadeteActivo[];
+  ocupado: boolean;
+  onClose: () => void;
+  onAvanzar: (cadeteId?: string) => void;
+  onEstado: (e: EstadoPedido) => void;
+  onCadete: (id: string | null) => void;
+  onPagado: (v: boolean) => void;
+  onNota: (t: string) => void;
+  onReintentar: () => void;
+  onCancelar: () => void;
+  onEditar: () => void;
+  onDuplicar: () => void;
+  onCobrar: (medio: 'efectivo' | 'transferencia' | 'mercadopago') => void;
+  onDevolver: () => void;
+  onEtiquetas: (lista: string[]) => void;
+}) {
+  const [nota, setNota] = useState('');
+  const [etiquetaNueva, setEtiquetaNueva] = useState('');
+  const [origen, setOrigen] = useState('');
+  useEffect(() => setNota(p?.notas_internas ?? ''), [p?.id, p?.notas_internas]);
+  useEffect(() => setOrigen(window.location.origin), []);
+
+  // Conservar el último pedido mientras se anima el cierre
+  const ultimo = useRef<PedidoTablero | null>(null);
+  if (p) ultimo.current = p;
+  const d = p ?? ultimo.current;
+  if (!d) return <SidePanel open={false} onClose={onClose} title="">{null}</SidePanel>;
+
+  const sig = siguiente(d);
+  const cerrado = d.estado === 'entregado' || d.estado === 'cancelado';
+  const telefonoVisible = d.cliente_telefono.replace(/^549/, '');
+  const mapsUrl =
+    d.lat != null && d.lng != null
+      ? `https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}`
+      : d.direccion
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.direccion + ', Rosario')}`
+        : null;
+
+  return (
+    <SidePanel
+      open={!!p}
+      onClose={onClose}
+      title={`Pedido #${d.numero}`}
+      subtitle={`${ESTADOS_LABEL[d.estado]} · ${hora(d.created_at)} hs${d.origen === 'mostrador' ? ' · mostrador' : ''}`}
+    >
+      <div className="space-y-6">
+        {d.aviso_volcado && (
+          <div className="rounded-xl border border-negative/25 bg-negative-bg p-3 text-sm text-negative">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <AlertTriangle className="h-4 w-4" /> Revisar
+            </p>
+            <p className="mt-1 text-xs">{d.aviso_volcado}</p>
+            {!d.volcado && (
+              <Button size="sm" variant="secondary" className="mt-2" onClick={onReintentar} loading={ocupado}>
+                <RefreshCw className="h-3.5 w-3.5" /> Reintentar
+              </Button>
+            )}
+          </div>
+        )}
+
+        {/* Acción principal */}
+        {sig && (
+          <div className="rounded-2xl border border-border bg-surface-alt p-4">
+            {sig.estado === 'en_camino' && !d.cadete_id && <p className="mb-2 text-xs text-warning">Asigná un cadete para despacharlo.</p>}
+            <Button
+              variant={d.estado === 'nuevo' ? 'gold' : 'primary'}
+              className="w-full"
+              size="lg"
+              loading={ocupado}
+              disabled={sig.estado === 'en_camino' && !d.cadete_id}
+              onClick={() => onAvanzar()}
+            >
+              {sig.label} <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+
+        {/* Etiquetas */}
+        <section>
+          <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+            <Tag className="h-3 w-3" /> Etiquetas
+          </h3>
+          <div className="flex flex-wrap gap-1.5">
+            {Array.from(new Set([...ETIQUETAS_RAPIDAS, ...d.etiquetas])).map((t) => {
+              const activa = d.etiquetas.includes(t);
+              return (
+                <button
+                  key={t}
+                  onClick={() => onEtiquetas(activa ? d.etiquetas.filter((x) => x !== t) : [...d.etiquetas, t])}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    activa ? 'border-ink bg-ink text-white' : 'border-border text-text-secondary hover:border-border-strong'
+                  }`}
+                >
+                  {t}
+                </button>
+              );
+            })}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const t = etiquetaNueva.trim();
+                if (t && !d.etiquetas.includes(t)) onEtiquetas([...d.etiquetas, t]);
+                setEtiquetaNueva('');
+              }}
+            >
+              <input
+                value={etiquetaNueva}
+                onChange={(e) => setEtiquetaNueva(e.target.value.slice(0, 24))}
+                placeholder="+ Otra"
+                aria-label="Nueva etiqueta"
+                className="w-24 rounded-full border border-dashed border-border bg-transparent px-2.5 py-1 text-xs focus:border-gold focus:outline-none"
+              />
+            </form>
+          </div>
+        </section>
+
+        {/* Cliente */}
+        <section>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">Cliente</h3>
+          <p className="text-base font-semibold text-text-primary">{d.cliente_nombre}</p>
+          <p className="text-sm tabular-nums text-text-secondary">{telefonoVisible}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <a href={linkWhatsApp(d.cliente_telefono, mensajeEstado(d, origen))} target="_blank" rel="noopener noreferrer">
+              <Button size="sm" variant="secondary">
+                <MessageCircle className="h-3.5 w-3.5 text-positive" /> Avisar por WhatsApp
+              </Button>
+            </a>
+            <a href={`${origen}/seguimiento/${d.codigo}`} target="_blank" rel="noopener noreferrer">
+              <Button size="sm" variant="ghost">
+                <ExternalLink className="h-3.5 w-3.5" /> Seguimiento
+              </Button>
+            </a>
+          </div>
+        </section>
+
+        {/* Entrega */}
+        <section>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">Entrega</h3>
+          {d.tipo_entrega === 'delivery' ? (
+            <div className="space-y-1.5 text-sm">
+              <p className="flex items-start gap-1.5 text-text-primary">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
+                <span>
+                  {d.direccion}
+                  {d.referencia && <span className="block text-xs text-text-secondary">{d.referencia}</span>}
+                </span>
+              </p>
+              <p className="text-xs text-text-muted">
+                {d.zona_nombre} · {d.viajes} viaje{d.viajes === 1 ? '' : 's'} para el cadete
+              </p>
+              {mapsUrl && (
+                <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
+                  Abrir en Google Maps <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {!cerrado && (
+                <div className="pt-2">
+                  <label className="mb-1 block text-xs font-medium text-text-secondary" htmlFor="cadete-detalle">
+                    Cadete
+                  </label>
+                  <select
+                    id="cadete-detalle"
+                    value={d.cadete_id ?? ''}
+                    onChange={(e) => onCadete(e.target.value || null)}
+                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
+                  >
+                    <option value="">Sin asignar</option>
+                    {cadetes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {cerrado && d.cadete_nombre && <p className="text-xs text-text-secondary">Llevó: {d.cadete_nombre}</p>}
+            </div>
+          ) : (
+            <p className="flex items-center gap-1.5 text-sm text-text-primary">
+              <ShoppingBag className="h-4 w-4 text-text-muted" /> Retira en el local
+            </p>
+          )}
+        </section>
+
+        {/* Productos */}
+        <section>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">Pedido</h3>
+          <ul className="divide-y divide-border/60 rounded-xl border border-border">
+            {d.items.map((it) => (
+              <li key={it.id} className="px-3.5 py-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm font-semibold text-text-primary">
+                    <span className="mr-1.5 text-gold-dark">{it.cantidad}×</span>
+                    {it.nombre}
+                  </p>
+                  <span className="text-sm tabular-nums text-text-secondary">{formatPesos(it.total)}</span>
+                </div>
+                {it.opciones.length > 0 && (
+                  <ul className="mt-1 space-y-0.5 pl-6 text-xs text-text-secondary">
+                    {it.opciones.map((o, i) => (
+                      <li key={i}>
+                        {o.cantidad > 1 ? `${o.cantidad}× ` : ''}
+                        {o.nombre}
+                        {o.precio > 0 && <span className="text-text-muted"> (+{formatPesos(o.precio * o.cantidad)})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {it.nota && <p className="mt-1 pl-6 text-xs font-medium text-warning">“{it.nota}”</p>}
+              </li>
+            ))}
+          </ul>
+          {d.nota && (
+            <p className="mt-2 rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">
+              <span className="font-semibold">Nota del cliente:</span> {d.nota}
+            </p>
+          )}
+          {d.campos_extra.length > 0 && (
+            <dl className="mt-2 space-y-1 rounded-xl border border-border px-3 py-2 text-sm">
+              {d.campos_extra.map((c, i) => (
+                <div key={i} className="flex justify-between gap-3">
+                  <dt className="text-text-muted">{c.etiqueta}</dt>
+                  <dd className="text-right font-medium text-text-primary">{c.valor}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <dl className="mt-3 space-y-1 text-sm">
+            <div className="flex justify-between text-text-secondary">
+              <dt>Subtotal</dt>
+              <dd className="tabular-nums">{formatPesos(d.subtotal)}</dd>
+            </div>
+            {d.descuento > 0 && (
+              <div className="flex justify-between text-positive">
+                <dt>Descuento{d.cupon_codigo ? ` (${d.cupon_codigo})` : ''}</dt>
+                <dd className="tabular-nums">−{formatPesos(d.descuento)}</dd>
+              </div>
+            )}
+            {d.promos.length > 0
+              ? d.promos.map((pr, i) => (
+                  <div key={i} className="flex justify-between text-positive">
+                    <dt>{pr.nombre}</dt>
+                    <dd className="tabular-nums">−{formatPesos(pr.descuento)}</dd>
+                  </div>
+                ))
+              : d.descuento_promos > 0 && (
+                  <div className="flex justify-between text-positive">
+                    <dt>Promociones</dt>
+                    <dd className="tabular-nums">−{formatPesos(d.descuento_promos)}</dd>
+                  </div>
+                )}
+            {d.tipo_entrega === 'delivery' && (
+              <div className="flex justify-between text-text-secondary">
+                <dt>Envío</dt>
+                <dd className="tabular-nums">{d.envio > 0 ? formatPesos(d.envio) : 'Gratis'}</dd>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-border pt-1.5 text-base font-semibold text-text-primary">
+              <dt>Total</dt>
+              <dd className="tabular-nums">{formatPesos(d.total)}</dd>
+            </div>
+          </dl>
+        </section>
+
+        {/* Pago y caja */}
+        <section>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">Pago</h3>
+          <div className="space-y-3 rounded-xl border border-border px-3.5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold capitalize text-text-primary">{d.medio_pago === 'mercadopago' ? 'MercadoPago' : d.medio_pago}</p>
+                {d.medio_pago === 'efectivo' && d.paga_con && (
+                  <p className="text-xs text-text-secondary">
+                    Paga con {formatPesos(d.paga_con)} · vuelto {formatPesos(d.paga_con - d.total)}
+                  </p>
+                )}
+              </div>
+              {d.pagado ? <Badge color="green">Pagado</Badge> : <Badge color="yellow">Sin cobrar</Badge>}
+            </div>
+
+            {d.cobra_cadete && d.estado !== 'cancelado' ? (
+              <p className="flex items-start gap-1.5 rounded-lg bg-surface-alt px-2.5 py-2 text-xs text-text-secondary">
+                <Bike className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                El efectivo lo cobra el cadete y entra a la caja con su rendición de la noche.
+              </p>
+            ) : d.cobro ? (
+              <p className="flex items-center gap-1.5 text-xs text-text-secondary">
+                <Wallet className="h-3.5 w-3.5 text-positive" />
+                En caja: {formatPesos(d.cobro.monto)} por {d.cobro.medio === 'mercadopago' ? 'MercadoPago' : d.cobro.medio}
+                {d.cobro.turno_cerrado ? ' · caja ya cerrada' : ''}
+              </p>
+            ) : null}
+
+            {d.estado !== 'cancelado' && !d.pagado && !d.cobra_cadete && (
+              <div>
+                <p className="mb-1.5 text-xs font-medium text-text-secondary">Cobrar con:</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['efectivo', 'transferencia', 'mercadopago'] as const).map((m) => (
+                    <Button key={m} size="sm" variant={m === d.medio_pago ? 'gold' : 'secondary'} onClick={() => onCobrar(m)} loading={ocupado}>
+                      {m === 'mercadopago' ? 'MP' : m === 'efectivo' ? 'Efectivo' : 'Transf.'}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {d.estado !== 'cancelado' && (
+                <Button size="sm" variant="ghost" onClick={() => onPagado(!d.pagado)} loading={ocupado}>
+                  {d.pagado ? 'Desmarcar pagado' : d.cobra_cadete ? 'Marcar pagado' : 'Marcar pagado sin pasar por caja'}
+                </Button>
+              )}
+              {d.estado === 'cancelado' && (d.cobro || (d.pagado && !d.cobra_cadete)) && !d.devuelto && (
+                <Button size="sm" variant="secondary" onClick={onDevolver} loading={ocupado}>
+                  Registrar devolución en caja
+                </Button>
+              )}
+              {d.devuelto && <Badge color="gray">Devolución registrada</Badge>}
+            </div>
+          </div>
+        </section>
+
+        {/* Notas internas */}
+        <section>
+          <label htmlFor="nota-interna" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+            Notas internas
+          </label>
+          <textarea
+            id="nota-interna"
+            value={nota}
+            onChange={(e) => setNota(e.target.value)}
+            rows={2}
+            placeholder="Solo las ve el equipo"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
+          />
+          {nota !== (d.notas_internas ?? '') && (
+            <Button size="sm" variant="secondary" className="mt-1.5" onClick={() => onNota(nota)}>
+              Guardar nota
+            </Button>
+          )}
+        </section>
+
+        {/* Historial */}
+        <section>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">Historial</h3>
+          <ol className="space-y-2 border-l-2 border-border pl-4">
+            {d.eventos.map((e, i) => (
+              <li key={i} className="relative text-sm">
+                <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-gold" />
+                <span className="font-medium text-text-primary">{ETIQUETA_EVENTO[e.estado] ?? e.estado}</span>
+                <span className="ml-2 text-xs tabular-nums text-text-muted">{hora(e.created_at)}</span>
+                {e.detalle && !['web', 'panel', 'mostrador'].includes(e.detalle) && (
+                  <span className="block text-xs text-text-secondary">{e.detalle}</span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* Acciones secundarias */}
+        <section className="flex flex-wrap gap-2 border-t border-border pt-4">
+          {['nuevo', 'preparando', 'listo'].includes(d.estado) && (
+            <Button size="sm" variant="secondary" onClick={onEditar}>
+              <Pencil className="h-3.5 w-3.5" /> Editar
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" onClick={onDuplicar} loading={ocupado}>
+            <Copy className="h-3.5 w-3.5" /> Duplicar
+          </Button>
+          <a href={`/tienda/pedidos/${d.id}/imprimir`} target="_blank" rel="noopener noreferrer">
+            <Button size="sm" variant="secondary">
+              <Printer className="h-3.5 w-3.5" /> Comanda
+            </Button>
+          </a>
+          <a href={`/tienda/pedidos/${d.id}/imprimir?formato=ticket`} target="_blank" rel="noopener noreferrer">
+            <Button size="sm" variant="secondary">
+              <Printer className="h-3.5 w-3.5" /> Ticket
+            </Button>
+          </a>
+          {d.estado === 'entregado' && (
+            <Button size="sm" variant="ghost" onClick={() => onEstado(d.tipo_entrega === 'delivery' ? 'en_camino' : 'listo')} loading={ocupado}>
+              Deshacer entregado
+            </Button>
+          )}
+          {!cerrado && (
+            <Button size="sm" variant="ghost" className="text-negative hover:bg-negative-bg hover:text-negative" onClick={onCancelar}>
+              <X className="h-3.5 w-3.5" /> Cancelar pedido
+            </Button>
+          )}
+        </section>
+        {d.estado === 'cancelado' && d.cancelado_motivo && (
+          <p className="rounded-xl bg-negative-bg px-3 py-2 text-sm text-negative">Cancelado: {d.cancelado_motivo}</p>
+        )}
+        {d.estado === 'entregado' && (
+          <p className="text-xs text-text-muted">
+            {d.volcado ? '✓ Ya figura en el dashboard, costos y stock.' : 'Todavía no figura en el dashboard.'}
+          </p>
+        )}
+      </div>
+    </SidePanel>
+  );
+}
+
+// ─── Cancelar ────────────────────────────────────────────────────────────
+
+function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClose: () => void; onConfirmar: (motivo: string, devolver: boolean) => void }) {
+  const [motivo, setMotivo] = useState('');
+  const [otro, setOtro] = useState('');
+  const puedeDevolver = !!p && !p.devuelto && (!!p.cobro || (p.pagado && !p.cobra_cadete));
+  const [devolver, setDevolver] = useState(true);
+  useEffect(() => {
+    setMotivo('');
+    setOtro('');
+    setDevolver(true);
+  }, [p?.id]);
+  const final = motivo === 'Otro' ? otro.trim() : motivo;
+  return (
+    <Modal
+      open={!!p}
+      onClose={onClose}
+      tone="danger"
+      title={p ? `Cancelar pedido #${p.numero}` : 'Cancelar pedido'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Volver
+          </Button>
+          <Button variant="danger" disabled={!final} onClick={() => onConfirmar(final, puedeDevolver && devolver)}>
+            Cancelar pedido
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-sm text-text-secondary">
+        {p?.medio_pago !== 'efectivo' && p?.pagado
+          ? 'Ojo: figura como pagado. La devolución del dinero hay que hacerla por el mismo medio.'
+          : 'El pedido deja de contar en las ventas.'}
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        {MOTIVOS.map((m) => (
+          <button
+            key={m}
+            onClick={() => setMotivo(m)}
+            className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+              motivo === m ? 'border-ink bg-ink text-white' : 'border-border text-text-secondary hover:border-border-strong'
+            }`}
+          >
+            {m}
+          </button>
+        ))}
+      </div>
+      {puedeDevolver && (
+        <label className="mt-3 flex items-start gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-text-secondary">
+          <input type="checkbox" checked={devolver} onChange={(e) => setDevolver(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-gold-dark)]" />
+          <span>
+            Registrar la devolución en la caja ({formatPesos(p!.cobro?.monto ?? p!.total)}). Anota la salida de plata; la devolución real hacela por el mismo medio.
+          </span>
+        </label>
+      )}
+      {motivo === 'Otro' && (
+        <input
+          autoFocus
+          value={otro}
+          onChange={(e) => setOtro(e.target.value)}
+          placeholder="Contá qué pasó"
+          className="mt-3 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
+        />
+      )}
+    </Modal>
+  );
+}
+
+// ─── Mapa en vivo ────────────────────────────────────────────────────────
+
+function MapaEnVivo({ tablero, ahora }: { tablero: Tablero; ahora: number }) {
+  const recientes = tablero.cadetes.filter((c) => c.posicion && ahora - new Date(c.posicion.actualizado_at).getTime() < 10 * 60000);
+  const enCamino = tablero.pedidos.filter((p) => p.estado === 'en_camino' && p.lat != null && p.lng != null);
+  const marcadores = [
+    { id: 'local', lat: tablero.local.lat, lng: tablero.local.lng, tipo: 'local' as const, etiqueta: 'Royalty' },
+    ...recientes.map((c) => ({
+      id: `c-${c.id}`,
+      lat: c.posicion!.lat,
+      lng: c.posicion!.lng,
+      tipo: 'cadete' as const,
+      etiqueta: `${c.nombre} · hace ${minutosDesde(c.posicion!.actualizado_at, ahora)} min`,
+    })),
+    ...enCamino.map((p) => ({ id: `p-${p.id}`, lat: p.lat!, lng: p.lng!, tipo: 'destino' as const, etiqueta: `#${p.numero} · ${p.cliente_nombre}` })),
+  ];
+  return (
+    <div className="animate-fade-up rounded-2xl border border-border bg-surface p-3">
+      <Mapa centro={tablero.local} zoom={13} marcadores={marcadores} className="h-80 w-full" />
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-text-secondary">
+        {recientes.length === 0 ? (
+          <span>Ningún cadete está compartiendo ubicación ahora. Se activa solo cuando sale con un pedido desde su link.</span>
+        ) : (
+          recientes.map((c) => (
+            <span key={c.id} className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-gold" />
+              {c.nombre}: {c.en_camino} en camino
+            </span>
+          ))
+        )}
+        <Link href="/tienda/cadetes" className="ml-auto font-semibold text-brand hover:underline">
+          Links de cadetes
+        </Link>
+      </div>
+    </div>
+  );
+}

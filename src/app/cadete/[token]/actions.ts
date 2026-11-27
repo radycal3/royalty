@@ -1,0 +1,238 @@
+'use server';
+
+// App del cadete. Sin sesión: el acceso es el link personal con token
+// (equipo.acceso_token). Cada acción vuelve a validar el token.
+
+import { createAdminClient } from '@/lib/supabase/admin';
+import { cambiarEstadoPedido } from '@/lib/tienda/pedidos-core';
+import { cargarConfig } from '@/lib/tienda/datos';
+import { fechaOperativa } from '@/lib/tienda/calculo';
+
+type Admin = ReturnType<typeof createAdminClient>;
+
+async function cadeteDeToken(admin: Admin, token: string): Promise<{ id: string; nombre: string } | null> {
+  if (typeof token !== 'string' || token.length < 16 || token.length > 128) return null;
+  const { data } = await admin
+    .from('equipo')
+    .select('id, nombre, rol, activo')
+    .eq('acceso_token', token)
+    .maybeSingle();
+  if (!data || data.rol !== 'cadete' || !data.activo) return null;
+  return { id: data.id, nombre: data.nombre };
+}
+
+export type PedidoCadete = {
+  id: string;
+  numero: number;
+  estado: 'listo' | 'en_camino';
+  cliente_nombre: string;
+  cliente_telefono: string;
+  direccion: string | null;
+  referencia: string | null;
+  lat: number | null;
+  lng: number | null;
+  zona_nombre: string | null;
+  viajes: number;
+  total: number;
+  medio_pago: 'efectivo' | 'transferencia' | 'mercadopago';
+  paga_con: number | null;
+  pagado: boolean;
+  nota: string | null;
+  unidades: number;
+  salio_at: string | null;
+};
+
+export type NocheCadete = {
+  entregas: number;
+  viajes: number;
+  pagoEstimado: number;
+  baseMinima: number;
+  valorViaje: number;
+  royals: number;
+  viajesPorRoyal: number;
+  efectivoCobrado: number;
+  saldo: number; // efectivo − pago: >0 rinde al local, <0 el local le debe
+};
+
+export type EstadoCadete =
+  | { ok: false; mensaje: string }
+  | {
+      ok: true;
+      cadete: { id: string; nombre: string };
+      mios: PedidoCadete[];
+      disponibles: PedidoCadete[];
+      noche: NocheCadete;
+      local: { lat: number; lng: number; direccion: string; whatsapp: string };
+    };
+
+const num = (v: unknown) => (v == null ? 0 : Number(v));
+const numN = (v: unknown) => (v == null ? null : Number(v));
+
+function mapear(p: any, unidades: number): PedidoCadete {
+  return {
+    id: p.id,
+    numero: p.numero,
+    estado: p.estado,
+    cliente_nombre: p.cliente_nombre,
+    cliente_telefono: p.cliente_telefono,
+    direccion: p.direccion,
+    referencia: p.referencia,
+    lat: numN(p.lat),
+    lng: numN(p.lng),
+    zona_nombre: p.zona_nombre,
+    viajes: num(p.viajes),
+    total: num(p.total),
+    medio_pago: p.medio_pago,
+    paga_con: numN(p.paga_con),
+    pagado: p.pagado,
+    nota: p.nota,
+    unidades,
+    salio_at: p.salio_at,
+  };
+}
+
+const SELECT =
+  'id, numero, estado, cliente_nombre, cliente_telefono, direccion, referencia, lat, lng, zona_nombre, viajes, total, medio_pago, paga_con, pagado, nota, salio_at, cadete_id';
+
+export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> {
+  const admin = createAdminClient();
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { ok: false, mensaje: 'Este link no es válido o fue desactivado. Pedile uno nuevo al encargado.' };
+
+  const hoy = fechaOperativa();
+  const [mios, libres, entregados, cfgRes, config] = await Promise.all([
+    admin.from('tienda_pedidos').select(SELECT).eq('cadete_id', cadete.id).in('estado', ['listo', 'en_camino']).order('created_at'),
+    admin
+      .from('tienda_pedidos')
+      .select(SELECT)
+      .eq('tipo_entrega', 'delivery')
+      .eq('estado', 'listo')
+      .is('cadete_id', null)
+      .order('created_at'),
+    admin
+      .from('tienda_pedidos')
+      .select('viajes, total, medio_pago')
+      .eq('cadete_id', cadete.id)
+      .eq('estado', 'entregado')
+      .eq('fecha_operativa', hoy),
+    admin.from('configuracion').select('clave, valor').in('clave', ['cadete_base_minima', 'cadete_valor_viaje', 'cadete_viajes_por_royal']),
+    cargarConfig(admin),
+  ]);
+
+  const todos = [...(mios.data || []), ...(libres.data || [])] as any[];
+  const unidades = new Map<string, number>();
+  if (todos.length) {
+    const { data: items } = await admin
+      .from('tienda_pedido_items')
+      .select('pedido_id, cantidad')
+      .in(
+        'pedido_id',
+        todos.map((p) => p.id)
+      );
+    for (const it of items || []) unidades.set(it.pedido_id, (unidades.get(it.pedido_id) || 0) + it.cantidad);
+  }
+
+  const cfg = new Map((cfgRes.data || []).map((c: any) => [c.clave, Number(c.valor)]));
+  const baseMinima = cfg.get('cadete_base_minima') || 0;
+  const valorViaje = cfg.get('cadete_valor_viaje') || 0;
+  const viajesPorRoyal = cfg.get('cadete_viajes_por_royal') || 10;
+  const ent = (entregados.data || []) as any[];
+  const viajes = ent.reduce((a, p) => a + num(p.viajes), 0);
+  const efectivo = ent.filter((p) => p.medio_pago === 'efectivo').reduce((a, p) => a + num(p.total), 0);
+  const pago = ent.length ? Math.max(baseMinima, viajes * valorViaje) : 0;
+
+  return {
+    ok: true,
+    cadete,
+    mios: (mios.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0)),
+    disponibles: (libres.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0)),
+    noche: {
+      entregas: ent.length,
+      viajes,
+      pagoEstimado: pago,
+      baseMinima,
+      valorViaje,
+      royals: viajesPorRoyal > 0 ? Math.floor(viajes / viajesPorRoyal) : 0,
+      viajesPorRoyal,
+      efectivoCobrado: efectivo,
+      saldo: efectivo - pago,
+    },
+    local: { lat: config.lat, lng: config.lng, direccion: config.direccion, whatsapp: config.whatsapp },
+  };
+}
+
+type Res = { ok: true } | { ok: false; mensaje: string };
+
+async function pedidoDelCadete(admin: Admin, token: string, pedidoId: string) {
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { cadete: null, pedido: null };
+  const { data } = await admin.from('tienda_pedidos').select('id, estado, cadete_id, tipo_entrega').eq('id', pedidoId).maybeSingle();
+  return { cadete, pedido: data };
+}
+
+export async function tomarPedido(token: string, pedidoId: string): Promise<Res> {
+  const admin = createAdminClient();
+  const { cadete, pedido } = await pedidoDelCadete(admin, token, pedidoId);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  if (!pedido || pedido.tipo_entrega !== 'delivery' || pedido.estado !== 'listo') return { ok: false, mensaje: 'Ese pedido ya no está disponible' };
+  if (pedido.cadete_id && pedido.cadete_id !== cadete.id) return { ok: false, mensaje: 'Ese pedido ya lo tomó otro cadete' };
+  // Condición en el update: si otro cadete lo tomó en el mismo instante, no se pisa
+  const { data, error } = await admin
+    .from('tienda_pedidos')
+    .update({ cadete_id: cadete.id, updated_at: new Date().toISOString() })
+    .eq('id', pedidoId)
+    .eq('estado', 'listo')
+    .is('cadete_id', null)
+    .select('id');
+  if (error) return { ok: false, mensaje: error.message };
+  if (!data?.length) return { ok: false, mensaje: 'Ese pedido ya lo tomó otro cadete' };
+  await admin.from('tienda_pedido_eventos').insert({ pedido_id: pedidoId, estado: 'cadete', detalle: `Lo tomó ${cadete.nombre}` });
+  return { ok: true };
+}
+
+export async function salirConPedido(token: string, pedidoId: string): Promise<Res> {
+  const admin = createAdminClient();
+  const { cadete, pedido } = await pedidoDelCadete(admin, token, pedidoId);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  if (!pedido || pedido.cadete_id !== cadete.id) return { ok: false, mensaje: 'Ese pedido no está asignado a vos' };
+  return cambiarEstadoPedido(admin, pedidoId, 'en_camino', { cadeteId: cadete.id, detalle: `Salió ${cadete.nombre}` });
+}
+
+export async function marcarEntregado(token: string, pedidoId: string): Promise<Res> {
+  const admin = createAdminClient();
+  const { cadete, pedido } = await pedidoDelCadete(admin, token, pedidoId);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  if (!pedido || pedido.cadete_id !== cadete.id) return { ok: false, mensaje: 'Ese pedido no está asignado a vos' };
+  if (pedido.estado !== 'en_camino') return { ok: false, mensaje: 'Primero marcá que saliste con el pedido' };
+  return cambiarEstadoPedido(admin, pedidoId, 'entregado', { detalle: `Entregó ${cadete.nombre}` });
+}
+
+export async function reportarPosicion(
+  token: string,
+  lat: number,
+  lng: number,
+  precision: number | null,
+  rumbo: number | null,
+  velocidad: number | null
+): Promise<Res> {
+  if (![lat, lng].every((x) => typeof x === 'number' && Number.isFinite(x))) return { ok: false, mensaje: 'Posición inválida' };
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return { ok: false, mensaje: 'Posición inválida' };
+  const admin = createAdminClient();
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  const fin = (x: number | null) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const { error } = await admin.from('cadetes_posicion').upsert(
+    {
+      equipo_id: cadete.id,
+      lat,
+      lng,
+      precision_m: fin(precision),
+      rumbo: fin(rumbo),
+      velocidad: fin(velocidad),
+      actualizado_at: new Date().toISOString(),
+    },
+    { onConflict: 'equipo_id' }
+  );
+  if (error) return { ok: false, mensaje: error.message };
+  return { ok: true };
+}
