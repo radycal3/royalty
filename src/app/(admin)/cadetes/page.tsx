@@ -28,6 +28,7 @@ import {
   type FilaCadete,
 } from './actions';
 import { formatARS } from '@/lib/utils/format';
+import CargaRapida, { type ItemCargaRapida } from './CargaRapida';
 import { Button, EmptyState, PageHeader, Skeleton, StatCard, useToast } from '@/components/ui';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -66,6 +67,14 @@ function iniciales(nombre: string) {
     .slice(0, 2)
     .map((x) => x[0]?.toUpperCase())
     .join('');
+}
+
+// Noche que más probablemente se esté cargando: la de hoy si cae en el finde,
+// si no el viernes (de lunes a jueves se carga el finde que pasó, desde el principio).
+function nocheSugerida(noches: [string, string, string]): 0 | 1 | 2 {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const i = noches.indexOf(hoy);
+  return i >= 0 ? (i as 0 | 1 | 2) : 0;
 }
 
 type Borrador = Record<string, [string, string, string]>; // equipoId → valores de las 3 noches
@@ -138,6 +147,7 @@ export default function CadetesPage() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqId = useRef(0);
+  const mostrarError = useCallback((m: string) => showToast(m, 'error'), [showToast]);
   const gridRef = useRef<HTMLDivElement>(null);
 
   // Carga inicial: config + semana por defecto
@@ -280,6 +290,38 @@ export default function CadetesPage() {
     if (!semana) return;
     setBorrador(borradorDesde(semana));
     setAgregados(new Set());
+  }
+
+  // Carga rápida: vuelca los viajes interpretados en el borrador. Si se
+  // crearon o reactivaron cadetes, relee la semana para que tengan su fila.
+  async function aplicarCargaRapida(items: ItemCargaRapida[], resumen: { creados: string[]; reactivados: string[] }) {
+    if (!semana || !viernes) return;
+    let filas = semana.filas;
+    if (items.some((it) => !filas.some((f) => f.equipoId === it.equipoId))) {
+      const s = await obtenerSemanaCadetes(viernes);
+      filas = s.filas;
+      setSemana(s);
+    }
+    const base = borradorDesde({ ...semana, filas });
+    setBorrador((prev) => {
+      const nuevo: Borrador = { ...base, ...prev };
+      for (const it of items) {
+        const fila = [...(nuevo[it.equipoId] || ['', '', ''])] as [string, string, string];
+        fila[it.noche] = String(it.viajes);
+        nuevo[it.equipoId] = fila;
+      }
+      return nuevo;
+    });
+    setAgregados((prev) => {
+      const n = new Set(prev);
+      for (const it of items) n.add(it.equipoId);
+      return n;
+    });
+    const extras = [
+      resumen.creados.length ? `alta de ${resumen.creados.join(', ')}` : '',
+      resumen.reactivados.length ? `reactivados: ${resumen.reactivados.join(', ')}` : '',
+    ].filter(Boolean);
+    showToast(`${items.length} cargas pasadas a la grilla${extras.length ? ` (${extras.join(' · ')})` : ''}. Revisá y tocá Guardar semana.`);
   }
 
   function agregarCadete(id: string) {
@@ -455,6 +497,15 @@ export default function CadetesPage() {
             )}
           </div>
         </div>
+      )}
+
+      {semana && config && !cerrada && (
+        <CargaRapida
+          noches={semana.noches}
+          nocheDefault={nocheSugerida(semana.noches)}
+          onAplicar={aplicarCargaRapida}
+          onError={mostrarError}
+        />
       )}
 
       {cerrada && (
