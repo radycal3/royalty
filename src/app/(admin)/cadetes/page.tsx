@@ -147,7 +147,12 @@ export default function CadetesPage() {
         const [cfg, v] = await Promise.all([obtenerConfigCadetes(), obtenerViernesActual()]);
         setConfig(cfg);
         setViernesHoy(v);
-        setViernes(v);
+        // ?semana=YYYY-MM-DD (viernes) abre directo esa semana — lo usa
+        // "Ponerse al día" para saltar a la semana que falta.
+        const pedida = new URLSearchParams(window.location.search).get('semana');
+        const valida =
+          !!pedida && /^\d{4}-\d{2}-\d{2}$/.test(pedida) && new Date(pedida + 'T12:00:00').getDay() === 5 && pedida <= v;
+        setViernes(valida ? pedida : v);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Error al cargar la configuración');
         setCargando(false);

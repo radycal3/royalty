@@ -230,3 +230,105 @@ export function parseMetaAdsCsv(texto: string): MetaAdsParseResult {
     conjuntosDetectados: Array.from(conjuntosVistos),
   };
 }
+
+// ─── Varias semanas en un solo CSV ──────────────────────────────────────────
+// Para ponerse al día: el usuario exporta de Meta Ads Manager el período
+// entero con desglose por DÍA (Desglose → Por tiempo → Día). Cada fila trae
+// su fecha; la agrupamos por semana operativa (viernes → jueves, igual que
+// periodo_de() en SQL) y cada grupo se parsea con parseMetaAdsCsv, así las
+// reglas de columnas, moneda y detalle son exactamente las mismas que en la
+// importación semanal.
+//
+// Si el CSV no trae columna "Día" pero sí "Inicio/Fin del informe", se acepta
+// mientras cada fila caiga entera dentro de una sola semana operativa (export
+// diario o semanal ya alineado). Si una fila cruza semanas, error claro: no
+// hay forma honesta de repartir ese gasto.
+
+export type MetaAdsSemana = {
+  viernes: string;          // YYYY-MM-DD, inicio de la semana operativa
+  desdeDato: string;        // primer día con filas
+  hastaDato: string;        // último día con filas
+  parse: MetaAdsParseResult;
+};
+
+const CANDIDATOS_FECHA = {
+  dia:    ['día', 'dia', 'day', 'fecha', 'date'],
+  inicio: ['inicio del informe', 'reporting starts', 'inicio de los informes'],
+  fin:    ['fin del informe', 'reporting ends', 'fin de los informes'],
+};
+
+function normalizarFecha(raw: string): string | null {
+  const s = (raw || '').trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); // dd/mm/yyyy (cuentas en español)
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+}
+
+export function viernesDe(fecha: string): string {
+  const d = new Date(fecha + 'T12:00:00Z');
+  const offset = (d.getUTCDay() - 5 + 7) % 7; // 5 = viernes
+  d.setUTCDate(d.getUTCDate() - offset);
+  return d.toISOString().slice(0, 10);
+}
+
+export function parseMetaAdsCsvPorSemana(texto: string): MetaAdsSemana[] {
+  const lineas = texto.split(/\r\n|\r|\n/).filter((l) => l.trim().length > 0);
+  if (lineas.length < 2) throw new Error('El archivo está vacío o no tiene filas de datos.');
+
+  const delimitador = detectarDelimitador(lineas[0]);
+  const headers = parseLineaCsv(lineas[0], delimitador).map((h) => h.trim().toLowerCase());
+
+  // Columna de día: solo coincidencia exacta (evita enganchar "Días activos" etc.)
+  const idxDia = headers.findIndex((h) => CANDIDATOS_FECHA.dia.includes(h));
+  const idxInicio = findColumn(headers, CANDIDATOS_FECHA.inicio);
+  const idxFin = findColumn(headers, CANDIDATOS_FECHA.fin);
+
+  if (idxDia === -1 && (idxInicio === -1 || idxFin === -1)) {
+    throw new Error(
+      'El archivo no trae fechas por fila. En Meta Ads Manager usá "Desglose → Por tiempo → Día" antes de exportar, así la app reparte el gasto en cada semana.'
+    );
+  }
+
+  const grupos = new Map<string, { lineas: string[]; min: string; max: string }>();
+
+  for (let i = 1; i < lineas.length; i++) {
+    const fila = parseLineaCsv(lineas[i], delimitador);
+    if (fila.every((c) => !c.trim())) continue;
+
+    let fecha: string | null;
+    if (idxDia !== -1) {
+      fecha = normalizarFecha(fila[idxDia]);
+    } else {
+      const ini = normalizarFecha(fila[idxInicio]);
+      const fin = normalizarFecha(fila[idxFin]);
+      if (ini && fin && viernesDe(ini) !== viernesDe(fin)) {
+        throw new Error(
+          `Hay filas que abarcan más de una semana (${ini} a ${fin}). Exportá con "Desglose → Por tiempo → Día" para poder repartir el gasto.`
+        );
+      }
+      fecha = ini;
+    }
+    // Filas sin fecha válida = fila de totales que agrega Meta al final → se ignoran.
+    if (!fecha) continue;
+
+    const v = viernesDe(fecha);
+    const g = grupos.get(v) ?? { lineas: [], min: fecha, max: fecha };
+    g.lineas.push(lineas[i]);
+    if (fecha < g.min) g.min = fecha;
+    if (fecha > g.max) g.max = fecha;
+    grupos.set(v, g);
+  }
+
+  if (grupos.size === 0) throw new Error('No encontré filas con fecha válida en el archivo.');
+
+  return Array.from(grupos.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([viernes, g]) => ({
+      viernes,
+      desdeDato: g.min,
+      hastaDato: g.max,
+      parse: parseMetaAdsCsv([lineas[0], ...g.lineas].join('\n')),
+    }));
+}

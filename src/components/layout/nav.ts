@@ -11,6 +11,7 @@ import {
   UtensilsCrossed,
   UserCog,
   Phone,
+  CalendarCheck,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -44,6 +45,13 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Carga semanal',
     items: [
+      {
+        href: '/al-dia',
+        label: 'Ponerse al día',
+        icon: CalendarCheck,
+        description: 'Semanas atrasadas: qué falta y carga en lote',
+        keywords: 'atrasado pendientes semanas lote cierre masivo acumuladas',
+      },
       {
         href: '/importar',
         label: 'Importar Pedix',
