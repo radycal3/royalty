@@ -90,9 +90,9 @@ export const NAV_GROUPS: NavGroup[] = [
       },
       {
         href: '/tienda/envios',
-        label: 'Zonas de envío',
+        label: 'Envíos',
         icon: MapPin,
-        description: 'Radios, costos y viajes por zona',
+        description: 'Precio por km de ruta y viajes del cadete',
         keywords: 'zonas envio delivery costo radio mapa',
       },
       {

@@ -33,6 +33,8 @@ export type PedidoCadete = {
   lat: number | null;
   lng: number | null;
   zona_nombre: string | null;
+  distancia_km: number | null; // km de la ruta más rápida (lo que define el precio)
+  pago_viajes: number;         // viajes × valor del viaje: lo que gana el cadete por este pedido
   viajes: number;
   total: number;
   medio_pago: 'efectivo' | 'transferencia' | 'mercadopago';
@@ -54,6 +56,7 @@ export type NocheCadete = {
   viajesPorRoyal: number;
   efectivoCobrado: number;
   saldo: number; // efectivo − pago: >0 rinde al local, <0 el local le debe
+  detalle: { numero: number; km: number | null; viajes: number; pago: number; hora: string | null }[]; // reporte de viajes de la noche
 };
 
 export type EstadoCadete =
@@ -70,7 +73,7 @@ export type EstadoCadete =
 const num = (v: unknown) => (v == null ? 0 : Number(v));
 const numN = (v: unknown) => (v == null ? null : Number(v));
 
-function mapear(p: any, unidades: number): PedidoCadete {
+function mapear(p: any, unidades: number, valorViaje = 0): PedidoCadete {
   return {
     id: p.id,
     numero: p.numero,
@@ -82,6 +85,8 @@ function mapear(p: any, unidades: number): PedidoCadete {
     lat: numN(p.lat),
     lng: numN(p.lng),
     zona_nombre: p.zona_nombre,
+    distancia_km: p.distancia_km == null ? null : Number(p.distancia_km),
+    pago_viajes: num(p.viajes) * valorViaje,
     viajes: num(p.viajes),
     total: num(p.total),
     medio_pago: p.medio_pago,
@@ -95,7 +100,7 @@ function mapear(p: any, unidades: number): PedidoCadete {
 }
 
 const SELECT =
-  'id, numero, estado, cliente_nombre, cliente_telefono, direccion, referencia, lat, lng, zona_nombre, viajes, total, medio_pago, paga_con, pagado, nota, salio_at, cadete_id, orden_ruta';
+  'id, numero, estado, cliente_nombre, cliente_telefono, direccion, referencia, lat, lng, zona_nombre, distancia_km, viajes, total, medio_pago, paga_con, pagado, nota, salio_at, cadete_id, orden_ruta';
 
 export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> {
   const admin = createAdminClient();
@@ -120,7 +125,7 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       .order('created_at'),
     admin
       .from('tienda_pedidos')
-      .select('viajes, total, medio_pago')
+      .select('numero, viajes, total, medio_pago, distancia_km, entregado_at')
       .eq('cadete_id', cadete.id)
       .eq('estado', 'entregado')
       .eq('fecha_operativa', hoy),
@@ -153,8 +158,8 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
   return {
     ok: true,
     cadete,
-    mios: (mios.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0)),
-    disponibles: (libres.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0)),
+    mios: (mios.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0, valorViaje)),
+    disponibles: (libres.data || []).map((p: any) => mapear(p, unidades.get(p.id) || 0, valorViaje)),
     noche: {
       entregas: ent.length,
       viajes,
@@ -165,6 +170,9 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       viajesPorRoyal,
       efectivoCobrado: efectivo,
       saldo: efectivo - pago,
+      detalle: ent
+        .map((p) => ({ numero: p.numero, km: p.distancia_km == null ? null : Number(p.distancia_km), viajes: num(p.viajes), pago: num(p.viajes) * valorViaje, hora: p.entregado_at }))
+        .sort((a, b) => String(a.hora).localeCompare(String(b.hora))),
     },
     local: { lat: config.lat, lng: config.lng, direccion: config.direccion, whatsapp: config.whatsapp },
   };

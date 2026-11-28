@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { randomBytes } from 'crypto';
 import { importarPedidosCore } from '@/lib/import/importar-core';
 import type { PedidoParsed } from '@/lib/utils/pedix-parser';
+import { cotizarEnvio } from './envio';
 import { cargarCatalogo, cargarConfig, cargarPromociones, cargarZonas, adminPorDefecto } from './datos';
 import {
   calcularLinea,
@@ -20,7 +21,6 @@ import {
   fechaOperativa,
   normalizarTelefono,
   telefonoValido,
-  zonaPara,
   type CuponAplicable,
   type LineaPromo,
 } from './calculo';
@@ -130,15 +130,20 @@ export async function crearPedidoTienda(
 
   let zona = null as (typeof zonas)[number] | null;
   let km: number | null = null;
+  let envioFuente: string | null = null;
+  let envioMinutos: number | null = null;
   if (input.tipo_entrega === 'delivery') {
     if (!(input.direccion || '').trim()) return { ok: false, mensaje: 'Ingresá tu dirección' };
     if (input.lat == null || input.lng == null || !Number.isFinite(input.lat) || !Number.isFinite(input.lng)) {
       return { ok: false, mensaje: 'Marcá tu ubicación en el mapa' };
     }
-    const r = zonaPara({ lat: input.lat, lng: input.lng }, config, zonas);
-    km = Math.round(r.km * 100) / 100;
-    zona = r.zona;
-    if (!zona) return { ok: false, mensaje: 'Tu dirección está fuera de nuestra zona de delivery. Podés elegir retiro en el local.' };
+    // Distancia de la ruta más rápida (Google en moto si hay clave, si no OSRM)
+    const c = await cotizarEnvio(admin, { lat: input.lat, lng: input.lng });
+    if (!c.ok) return { ok: false, mensaje: c.mensaje };
+    km = c.km;
+    zona = c.zona;
+    envioFuente = c.fuente;
+    envioMinutos = c.minutos;
   }
 
   // Ítems: precios recalculados acá, nunca los del navegador
@@ -265,6 +270,8 @@ export async function crearPedidoTienda(
       lat: input.tipo_entrega === 'delivery' ? input.lat : null,
       lng: input.tipo_entrega === 'delivery' ? input.lng : null,
       distancia_km: km,
+      envio_fuente: envioFuente,
+      envio_minutos: envioMinutos,
       zona_id: zona?.id ?? null,
       zona_nombre: zona?.nombre ?? null,
       viajes: zona?.viajes ?? 0,

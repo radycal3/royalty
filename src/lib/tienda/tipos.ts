@@ -31,6 +31,8 @@ export type TiendaConfig = {
   transferencia_cbu: string | null;
   transferencia_titular: string | null;
   facebook_pixel: string | null;
+  envio_modo: 'ruta' | 'radio';
+  envio_max_km: number | null;
   // 046 — paridad con Pedix
   mostrar_stock_desde: number;
   campos_checkout: CampoCheckout[];

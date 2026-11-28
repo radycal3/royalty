@@ -6,7 +6,7 @@ import { Banknote, Bike, CreditCard, Landmark, Loader2, Sparkles, Store, Tag, X 
 import { medir } from './tracking';
 import Sheet from './Sheet';
 import DireccionPicker, { type ValorDireccion } from './DireccionPicker';
-import { crearPedido, validarCupon } from './actions';
+import { cotizarEnvioPublico, crearPedido, validarCupon, type CotizacionPublica } from './actions';
 import {
   calcularPromos,
   calcularTotales,
@@ -18,7 +18,6 @@ import {
   subtotalCarrito,
   telefonoValido,
   validarCampos,
-  zonaPara,
   type CuponAplicable,
 } from '@/lib/tienda/calculo';
 import type { ItemCarrito, MedioPago, ProductoTienda, Promocion, TiendaConfig, TipoEntrega, Zona } from '@/lib/tienda/tipos';
@@ -124,8 +123,32 @@ export default function Checkout({
   }, [abierto]);
 
   const subtotal = useMemo(() => subtotalCarrito(items, productos), [items, productos]);
-  const zonaRes = tipo === 'delivery' && dir.lat != null && dir.lng != null ? zonaPara({ lat: dir.lat, lng: dir.lng }, config, zonas) : null;
-  const zona = zonaRes?.zona ?? null;
+  // Envío por distancia de ruta: lo cotiza el servidor cada vez que se ubica la casa
+  const [cot, setCot] = useState<CotizacionPublica | null>(null);
+  const [cotizando, setCotizando] = useState(false);
+  useEffect(() => {
+    if (tipo !== 'delivery' || dir.lat == null || dir.lng == null) {
+      setCot(null);
+      setCotizando(false);
+      return;
+    }
+    let vivo = true;
+    setCotizando(true);
+    const t = setTimeout(async () => {
+      const r = await cotizarEnvioPublico(dir.lat!, dir.lng!).catch(() => null);
+      if (!vivo) return;
+      setCot(r ?? { ok: false, mensaje: 'No pudimos calcular el envío. Probá de nuevo.', km: null });
+      setCotizando(false);
+    }, 350);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [tipo, dir.lat, dir.lng]);
+  const zona: Zona | null =
+    cot && cot.ok
+      ? { id: cot.zonaId, nombre: cot.tramo, radio_km: cot.km, costo: cot.costo, minimo: cot.minimo, envio_gratis_desde: cot.envioGratisDesde, viajes: 0 }
+      : null;
   const promosAplicadas = useMemo(() => calcularPromos(lineasParaPromos(items, productos), promos, tipo).aplicadas, [items, productos, promos, tipo]);
   const tot = calcularTotales({ subtotal, tipo, zona, minimoTienda: mostrador ? 0 : config.minimo_compra, cupon, promos: promosAplicadas });
   const camposVisibles = camposParaEntrega(config.campos_checkout || [], tipo);
@@ -162,7 +185,8 @@ export default function Checkout({
   if (tipo === 'delivery') {
     if (!dir.direccion.trim()) errores.push('Ingresá tu dirección');
     if (dir.lat == null) errores.push('Marcá tu casa en el mapa');
-    else if (!zona) errores.push('Tu dirección está fuera de la zona de delivery');
+    else if (cotizando) errores.push('Estamos calculando el envío…');
+    else if (!zona) errores.push(cot && !cot.ok ? cot.mensaje : 'Tu dirección está fuera de la zona de delivery');
   }
   if (!medio) errores.push('Elegí cómo vas a pagar');
   const validCampos = validarCampos(config.campos_checkout || [], camposValores, tipo);
@@ -311,7 +335,7 @@ export default function Checkout({
         {tipo === 'delivery' ? (
           <section className="space-y-4">
             <h3 className="font-display text-xl text-text-primary">¿Dónde te lo llevamos?</h3>
-            <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} zonas={zonas} valor={dir} onChange={setDir} />
+            <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} valor={dir} onChange={setDir} cotizacion={cot} cotizando={cotizando} />
             <Campo label="Referencias (opcional)">
               <input
                 value={referencia}
@@ -478,7 +502,7 @@ export default function Checkout({
           )}
           {tipo === 'delivery' && (
             <div className="flex justify-between py-1">
-              <span className="text-text-secondary">Envío{zona ? ` · ${zona.nombre}` : ''}</span>
+              <span className="text-text-secondary">Envío{zona && cot?.ok ? ` · ${cot.km.toLocaleString('es-AR', { maximumFractionDigits: 1 })} km` : ''}</span>
               <span className="tabular-nums">{zona ? (tot.envio === 0 ? 'Gratis' : formatPesos(tot.envio)) : '—'}</span>
             </div>
           )}

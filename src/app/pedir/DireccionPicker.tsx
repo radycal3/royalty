@@ -7,15 +7,14 @@
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Loader2, LocateFixed, MapPin, Search } from 'lucide-react';
-import { distanciaKm, formatPesos, zonaPara } from '@/lib/tienda/calculo';
-import type { Zona } from '@/lib/tienda/tipos';
+import { distanciaKm, formatPesos } from '@/lib/tienda/calculo';
+import type { CotizacionPublica } from './actions';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
   loading: () => <div className="h-64 w-full animate-pulse rounded-2xl bg-surface-sunken" />,
 });
 
-const COLORES = ['#c9a14a', '#7a9a5b', '#4f7fae', '#d27a4b', '#b4475e', '#7c5cb0'];
 
 type Sugerencia = { id: string; principal: string; secundaria: string; lat: number; lng: number; texto: string; exacta: boolean };
 
@@ -54,14 +53,16 @@ function prepararBusqueda(texto: string) {
 
 export default function DireccionPicker({
   origen,
-  zonas,
   valor,
   onChange,
+  cotizacion,
+  cotizando,
 }: {
   origen: { lat: number; lng: number };
-  zonas: Zona[];
   valor: ValorDireccion;
   onChange: (v: ValorDireccion) => void;
+  cotizacion: CotizacionPublica | null;
+  cotizando: boolean;
 }) {
   const [q, setQ] = useState(valor.direccion);
   const [sugerencias, setSugerencias] = useState<Sugerencia[]>([]);
@@ -178,7 +179,6 @@ export default function DireccionPicker({
   }
 
   const pin = valor.lat != null && valor.lng != null ? { lat: valor.lat, lng: valor.lng } : null;
-  const resultado = pin ? zonaPara(pin, origen, zonas) : null;
 
   return (
     <div className="space-y-3">
@@ -239,7 +239,6 @@ export default function DireccionPicker({
           zoom={pin || enfocar ? 16 : 13}
           className="h-64 w-full"
           marcadores={[{ id: 'local', lat: origen.lat, lng: origen.lng, tipo: 'local', etiqueta: 'Royalty Burgers' }]}
-          circulos={zonas.map((z, i) => ({ id: z.id, lat: origen.lat, lng: origen.lng, radioKm: z.radio_km, color: COLORES[i % COLORES.length], etiqueta: `${z.nombre} · ${formatPesos(z.costo)}` }))}
           pin={pin}
           onPinChange={(p) => {
             setEnfocar(false);
@@ -256,18 +255,22 @@ export default function DireccionPicker({
 
       {aviso && pin && <p className="text-xs text-text-muted">{aviso}</p>}
 
-      {resultado &&
-        (resultado.zona ? (
-          <p className="flex items-center justify-between rounded-xl bg-positive-bg px-4 py-2.5 text-sm text-positive">
+      {pin && cotizando && (
+        <p className="flex items-center gap-2 rounded-xl bg-surface-alt px-4 py-2.5 text-sm text-text-secondary">
+          <Loader2 className="h-4 w-4 animate-spin" /> Calculando la ruta más rápida…
+        </p>
+      )}
+      {pin && !cotizando && cotizacion &&
+        (cotizacion.ok ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-positive-bg px-4 py-2.5 text-sm text-positive">
             <span>
-              Llegamos · {resultado.zona.nombre} ({resultado.km.toFixed(1)} km)
+              Llegamos · {cotizacion.km.toLocaleString('es-AR', { maximumFractionDigits: 1 })} km por la ruta más rápida
+              {cotizacion.minutos ? ` (~${cotizacion.minutos} min)` : ''}
             </span>
-            <strong className="tabular-nums">Envío {formatPesos(resultado.zona.costo)}</strong>
-          </p>
+            <strong className="shrink-0 tabular-nums">Envío {formatPesos(cotizacion.costo)}</strong>
+          </div>
         ) : (
-          <p className="rounded-xl bg-negative-bg px-4 py-2.5 text-sm text-negative">
-            Esa ubicación queda fuera de nuestra zona de delivery ({resultado.km.toFixed(1)} km). Podés elegir retiro en el local.
-          </p>
+          <p className="rounded-xl bg-negative-bg px-4 py-2.5 text-sm text-negative">{cotizacion.mensaje}</p>
         ))}
     </div>
   );

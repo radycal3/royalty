@@ -504,6 +504,30 @@ export default function AppCadete({ token }: { token: string }) {
               </p>
             </div>
           </dl>
+          {noche.detalle.length > 0 && (
+            <div className="mt-5">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Tus viajes de hoy</h3>
+              <ul className="divide-y divide-white/[0.06] rounded-2xl bg-black/20 text-sm">
+                {noche.detalle.map((d) => (
+                  <li key={d.numero} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <span className="text-white/75">
+                      #{d.numero}
+                      {d.km != null && <span className="text-white/45"> · {d.km.toLocaleString('es-AR', { maximumFractionDigits: 1 })} km</span>}
+                    </span>
+                    <span className="tabular-nums text-white">
+                      {d.viajes} viaje{d.viajes === 1 ? '' : 's'} <span className="text-white/45">· {formatPesos(d.pago)}</span>
+                    </span>
+                  </li>
+                ))}
+                <li className="flex items-center justify-between px-3.5 py-2.5 font-semibold text-white">
+                  <span>Total</span>
+                  <span className="tabular-nums">
+                    {noche.viajes} viajes · {formatPesos(noche.viajes * noche.valorViaje)}
+                  </span>
+                </li>
+              </ul>
+            </div>
+          )}
         </section>
       </main>
 
@@ -823,9 +847,10 @@ function TarjetaMia({
           </span>
         </p>
         <p className="mt-1.5 flex items-center gap-3 text-xs text-white/45">
-          <span>{p.zona_nombre}</span>
-          <span>
+          {p.distancia_km != null && <span>{p.distancia_km.toLocaleString('es-AR', { maximumFractionDigits: 1 })} km</span>}
+          <span className="font-semibold text-[#d9b560]">
             {p.viajes} viaje{p.viajes === 1 ? '' : 's'}
+            {p.pago_viajes > 0 ? ` · ${formatPesos(p.pago_viajes)} para vos` : ''}
           </span>
           <span className="inline-flex items-center gap-1">
             <Package className="h-3 w-3" /> {p.unidades} producto{p.unidades === 1 ? '' : 's'}

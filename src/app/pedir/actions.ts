@@ -8,6 +8,7 @@ import { headers } from 'next/headers';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { crearPedidoTienda, evaluarCupon, type NuevoPedidoInput } from '@/lib/tienda/pedidos-core';
+import { cotizarEnvio } from '@/lib/tienda/envio';
 
 export type ResultadoPedido =
   | { ok: true; id: string; codigo: string; numero: number; total: number; redirigirA?: string }
@@ -119,4 +120,35 @@ export async function obtenerLinkPagoMP(codigo: string): Promise<{ ok: true; url
   if (p.estado === 'cancelado') return { ok: false, mensaje: 'Este pedido fue cancelado' };
   const url = await crearPreferenciaMP({ id: p.id, codigo: p.codigo, numero: p.numero, total: Number(p.total) });
   return url ? { ok: true, url } : { ok: false, mensaje: 'MercadoPago no respondió. Probá en un momento.' };
+}
+
+// ─── Cotización de envío por ruta ─────────────────────────────────────────
+// El checkout la pide cada vez que el cliente ubica su casa. El servidor la
+// vuelve a calcular igual al crear el pedido (nunca se confía en el navegador).
+
+export type CotizacionPublica =
+  | { ok: true; km: number; minutos: number | null; fuente: string; zonaId: string; tramo: string; costo: number; minimo: number; envioGratisDesde: number | null }
+  | { ok: false; mensaje: string; km: number | null };
+
+export async function cotizarEnvioPublico(lat: number, lng: number): Promise<CotizacionPublica> {
+  if (![lat, lng].every((x) => typeof x === 'number' && Number.isFinite(x)) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return { ok: false, mensaje: 'Ubicación inválida', km: null };
+  }
+  try {
+    const c = await cotizarEnvio(createAdminClient(), { lat, lng });
+    if (!c.ok) return { ok: false, mensaje: c.mensaje, km: c.km };
+    return {
+      ok: true,
+      km: c.km,
+      minutos: c.minutos,
+      fuente: c.fuente,
+      zonaId: c.zona.id,
+      tramo: c.zona.nombre,
+      costo: c.zona.costo,
+      minimo: c.zona.minimo,
+      envioGratisDesde: c.zona.envio_gratis_desde,
+    };
+  } catch {
+    return { ok: false, mensaje: 'No pudimos calcular el envío. Probá de nuevo.', km: null };
+  }
 }

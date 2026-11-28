@@ -1,7 +1,7 @@
 export type ZonaAdmin = {
   id: string;
   nombre: string;
-  radio_km: number;
+  radio_km: number; // "hasta X km de ruta" (SIN_LIMITE = último tramo abierto)
   costo: number;
   minimo: number;
   envio_gratis_desde: number | null;
@@ -12,7 +12,18 @@ export type ZonaAdmin = {
 export type DatosEnvios = {
   local: { lat: number; lng: number; direccion: string };
   deliveryHabilitado: boolean;
+  modo: 'ruta' | 'radio';
+  maxKm: number | null;
+  valorViaje: number;
+  googleActivo: boolean;
   zonas: ZonaAdmin[];
 };
 
-export const COLORES_ZONA = ['#e0a526', '#7cb342', '#2f80ed', '#f2784b', '#d6336c', '#7048e8', '#0ca678', '#868e96'];
+/** Valor guardado en radio_km para el último tramo ("más de X km"). */
+export const SIN_LIMITE = 999;
+
+export type TramoInput = { id?: string; hasta: number | null; costo: number; viajes: number; minimo: number; envio_gratis_desde: number | null };
+
+export type PruebaEnvio =
+  | { ok: true; km: number; minutos: number | null; fuente: string; tramo: string; costo: number; viajes: number; pagoCadete: number }
+  | { ok: false; mensaje: string; km: number | null; fuente: string | null };
