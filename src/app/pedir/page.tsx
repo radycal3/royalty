@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { cargarCatalogo, cargarConfig, cargarPromociones, cargarZonas, esTokenPrueba } from '@/lib/tienda/datos';
+import { cargarCatalogo, cargarConfig, cargarPromociones, cargarZonas, tipoPrueba } from '@/lib/tienda/datos';
+import { limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
 import Tienda from './Tienda';
 import PixelMeta from './PixelMeta';
 
@@ -77,7 +78,9 @@ export default async function PedirPage({ searchParams }: { searchParams: Promis
   const admin = createAdminClient();
 
   try {
-    const prueba = await esTokenPrueba(admin, tokenPrueba);
+    const tipo = await tipoPrueba(admin, tokenPrueba);
+    const prueba = tipo != null;
+    if (prueba) limpiarPruebasVencidas(admin).catch(() => undefined);
     const [config, zonas, catalogo, promos, vendidas] = await Promise.all([
       cargarConfig(admin),
       cargarZonas(admin),
@@ -88,7 +91,7 @@ export default async function PedirPage({ searchParams }: { searchParams: Promis
     return (
       <>
         {config.facebook_pixel && !mostrador && !prueba && <PixelMeta id={config.facebook_pixel} />}
-        <Tienda config={config} zonas={zonas} categorias={catalogo.categorias} mostrador={mostrador} promos={promos} prueba={prueba ? tokenPrueba : null} vendidas={vendidas} />
+        <Tienda config={config} zonas={zonas} categorias={catalogo.categorias} mostrador={mostrador} promos={promos} prueba={prueba ? tokenPrueba : null} pruebaRapida={tipo === 'rapida'} vendidas={vendidas} />
       </>
     );
   } catch {

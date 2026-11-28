@@ -9,7 +9,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { crearPedidoTienda, evaluarCupon, type NuevoPedidoInput } from '@/lib/tienda/pedidos-core';
 import { cotizarEnvio } from '@/lib/tienda/envio';
-import { esTokenPrueba } from '@/lib/tienda/datos';
+import { esTokenPrueba, tipoPrueba, MINUTOS_PRUEBA_RAPIDA } from '@/lib/tienda/datos';
+import { limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
 import { estadoSellos } from '@/lib/tienda/sellos';
 
 export type ResultadoPedido =
@@ -80,8 +81,10 @@ export async function crearPedido(input: NuevoPedidoInput & { mostrador?: boolea
     const { mostrador: _m, prueba: tokenPrueba, ...datos } = input;
     const admin = createAdminClient();
     // Modo prueba: solo con el token secreto vigente (lo valida el servidor)
-    const prueba = await esTokenPrueba(admin, tokenPrueba);
-    const r = await crearPedidoTienda(admin, datos, { origen, prueba });
+    const tipo = await tipoPrueba(admin, tokenPrueba);
+    const prueba = tipo != null;
+    limpiarPruebasVencidas(admin).catch(() => undefined);
+    const r = await crearPedidoTienda(admin, datos, { origen, prueba, expiraMin: tipo === 'rapida' ? MINUTOS_PRUEBA_RAPIDA : undefined });
     if (!r.ok) return r;
 
     if (datos.medio_pago === 'mercadopago') {

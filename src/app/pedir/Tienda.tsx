@@ -228,6 +228,7 @@ export default function Tienda({
   categorias,
   mostrador,
   prueba = null,
+  pruebaRapida = false,
   promos = [],
   vendidas = {},
 }: {
@@ -237,6 +238,8 @@ export default function Tienda({
   mostrador: boolean;
   /** Token del modo prueba (día ficticio) o null */
   prueba?: string | null;
+  /** Tienda de pruebas: los pedidos se borran solos a los 5 minutos */
+  pruebaRapida?: boolean;
   promos?: Promocion[];
   /** unidades vendidas por producto (últimos 45 días) */
   vendidas?: Record<string, number>;
@@ -330,7 +333,7 @@ export default function Tienda({
 
   // Abierto/cerrado se recalcula cada minuto en el navegador
   useEffect(() => {
-    const calc = () => setAbierta(estaAbierta(config));
+    const calc = () => setAbierta(!!prueba || estaAbierta(config));
     calc();
     const t = setInterval(calc, 60000);
     return () => clearInterval(t);
@@ -454,7 +457,7 @@ export default function Tienda({
           {(prueba || mostrador) && (
             <div className="mb-2 flex flex-wrap justify-center gap-2">
               {prueba && (
-                <p className="inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-lg">Modo prueba · los pedidos no son reales</p>
+                <p className="inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-lg">{pruebaRapida ? 'Tienda de pruebas · los pedidos se borran a los 5 min' : 'Modo prueba · los pedidos no son reales'}</p>
               )}
               {mostrador && (
                 <p className="rb-oro inline-flex rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider">Cargando un pedido de WhatsApp</p>

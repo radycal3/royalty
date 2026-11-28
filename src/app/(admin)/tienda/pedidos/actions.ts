@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/tienda/pedidos-core';
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
+import { limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
 import { calcularLinea, fechaOperativa, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
 import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros, turnoAbierto } from '@/lib/tienda/caja';
 import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
@@ -42,6 +43,7 @@ export type PedidoTablero = {
   codigo: string;
   es_prueba: boolean;
   premio_sello: boolean;
+  expira_at: string | null; // tienda de pruebas: se borra solo
   origen: 'web' | 'mostrador';
   estado: EstadoPedido;
   tipo_entrega: 'delivery' | 'retiro';
@@ -154,6 +156,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
   const select = '*';
 
   await sincronizarCobros(admin).catch(() => undefined);
+  await limpiarPruebasVencidas(admin);
   const [delDia, abiertos, cadetesRes, config] = await Promise.all([
     admin.from('tienda_pedidos').select(select).eq('fecha_operativa', noche).order('created_at'),
     // Pedidos de noches anteriores que quedaron sin terminar (solo al mirar hoy)
@@ -237,6 +240,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       codigo: p.codigo,
       es_prueba: !!p.es_prueba,
       premio_sello: !!p.premio_sello,
+      expira_at: p.expira_at ?? null,
       origen: p.origen,
       estado: p.estado,
       tipo_entrega: p.tipo_entrega,

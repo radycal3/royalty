@@ -99,7 +99,7 @@ export async function evaluarCupon(
 export async function crearPedidoTienda(
   admin: SupabaseClient,
   input: NuevoPedidoInput,
-  opts: { origen: 'web' | 'mostrador'; prueba?: boolean }
+  opts: { origen: 'web' | 'mostrador'; prueba?: boolean; expiraMin?: number }
 ): Promise<ResultadoCrear> {
   if (input.website) return { ok: false, mensaje: 'No se pudo enviar el pedido' };
 
@@ -296,6 +296,8 @@ export async function crearPedidoTienda(
       codigo,
       origen: opts.origen,
       es_prueba: !!opts.prueba,
+      // Tienda de pruebas: el pedido se borra solo (solo si es de prueba)
+      expira_at: opts.prueba && opts.expiraMin ? new Date(Date.now() + opts.expiraMin * 60000).toISOString() : null,
       tipo_entrega: input.tipo_entrega,
       cliente_nombre: nombre,
       cliente_telefono: telefono,

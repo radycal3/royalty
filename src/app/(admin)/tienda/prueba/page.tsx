@@ -61,6 +61,18 @@ export default function DiaDePruebaPage() {
         title="Día de prueba"
         description="Recorré el circuito completo con pedidos ficticios: el cliente pide, te llega, lo despachás, el cadete sale y Lord Aurelius se mueve en el mapa. Nada de esto entra a tus ventas, y al final se borra todo con un botón."
       />
+      {e?.tokenRapida && origen && (
+        <Card className="border-gold/40">
+          <p className="font-semibold text-text-primary">Tienda de pruebas · siempre abierta</p>
+          <p className="mt-1 text-sm text-text-secondary">
+            Link fijo para probar cuando quieras, aunque la tienda esté cerrada o en pausa. Los pedidos entran al Centro de pedidos con la etiqueta PRUEBA y{' '}
+            <strong>se borran solos a los 5 minutos</strong>. No suman a ventas, caja ni métricas. Los pedidos de la tienda normal nunca se borran.
+          </p>
+          <div className="mt-3">
+            <LinkBox url={`${origen}/pedir?prueba=${e.tokenRapida}`} etiqueta="tienda de pruebas" />
+          </div>
+        </Card>
+      )}
       {!e ? (
         <Skeleton className="h-72 rounded-2xl" />
       ) : !e.activa ? (

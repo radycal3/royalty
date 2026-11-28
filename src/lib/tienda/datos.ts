@@ -19,7 +19,7 @@ export async function cargarConfig(admin: SupabaseClient): Promise<TiendaConfig>
   const { data, error } = await admin.from('tienda_config').select('*').eq('id', 1).single();
   if (error || !data) throw new Error('Falta la configuración de la tienda');
   // El token del modo prueba nunca sale del servidor (la config viaja al navegador)
-  const { prueba_token: _secreto, ...publica } = data as Record<string, unknown> & { prueba_token?: string };
+  const { prueba_token: _secreto, prueba_rapida_token: _secreto2, ...publica } = data as Record<string, unknown> & { prueba_token?: string; prueba_rapida_token?: string };
   return {
     ...(publica as any),
     lat: Number(data.lat),
@@ -203,7 +203,17 @@ export async function adminPorDefecto(admin: SupabaseClient): Promise<string> {
 
 /** ¿Este token habilita el modo prueba? (solo servidor) */
 export async function esTokenPrueba(admin: SupabaseClient, token: string | null | undefined): Promise<boolean> {
-  if (!token || !/^[A-Za-z0-9]{16,64}$/.test(token)) return false;
-  const { data } = await admin.from('tienda_config').select('prueba_token').eq('id', 1).single();
-  return !!data?.prueba_token && data.prueba_token === token;
+  return (await tipoPrueba(admin, token)) != null;
 }
+
+/** 'dia' = Día de prueba (pedidos hasta borrar a mano) · 'rapida' = tienda de pruebas (se borran a los 5 min). */
+export async function tipoPrueba(admin: SupabaseClient, token: string | null | undefined): Promise<'dia' | 'rapida' | null> {
+  if (!token || !/^[A-Za-z0-9]{16,64}$/.test(token)) return null;
+  const { data } = await admin.from('tienda_config').select('*').eq('id', 1).single();
+  if (data?.prueba_token && data.prueba_token === token) return 'dia';
+  if ((data as any)?.prueba_rapida_token && (data as any).prueba_rapida_token === token) return 'rapida';
+  return null;
+}
+
+/** Minutos que vive un pedido de la tienda de pruebas. */
+export const MINUTOS_PRUEBA_RAPIDA = 5;

@@ -24,6 +24,7 @@ const token = (n = 24) => {
 export type EstadoPrueba = {
   activa: boolean;
   tokenTienda: string | null;
+  tokenRapida: string | null;
   cadete: { id: string; nombre: string; token: string } | null;
   pedidos: { total: number; porEstado: Record<string, number> };
 };
@@ -32,7 +33,7 @@ export async function obtenerPrueba(): Promise<EstadoPrueba> {
   await exigirAdmin();
   const admin = createAdminClient();
   const [{ data: cfg }, { data: cad }, { data: peds }] = await Promise.all([
-    admin.from('tienda_config').select('prueba_token').eq('id', 1).single(),
+    admin.from('tienda_config').select('*').eq('id', 1).single(),
     admin.from('equipo').select('id, nombre, acceso_token').eq('es_prueba', true).maybeSingle(),
     admin.from('tienda_pedidos').select('estado').eq('es_prueba', true),
   ]);
@@ -41,6 +42,7 @@ export async function obtenerPrueba(): Promise<EstadoPrueba> {
   return {
     activa: !!cfg?.prueba_token,
     tokenTienda: cfg?.prueba_token ?? null,
+    tokenRapida: (cfg as any)?.prueba_rapida_token ?? null,
     cadete: cad?.acceso_token ? { id: cad.id, nombre: cad.nombre, token: cad.acceso_token } : null,
     pedidos: { total: (peds || []).length, porEstado },
   };

@@ -1068,7 +1068,11 @@ function TarjetaPedido({
             )}
             #{p.numero}
             {p.origen === 'mostrador' && <Store className="h-3.5 w-3.5 text-text-muted" aria-label="Mostrador" />}
-            {p.es_prueba && <span className="rounded-full bg-[#c2312b] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">Prueba</span>}
+            {p.es_prueba && (
+              <span className="rounded-full bg-[#c2312b] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white" title={p.expira_at ? 'Tienda de pruebas: se borra solo' : undefined}>
+                Prueba{p.expira_at ? ` · se borra en ${Math.max(0, Math.ceil((new Date(p.expira_at).getTime() - ahora) / 60000))}′` : ''}
+              </span>
+            )}
             {p.premio_sello && (
               <span className="rounded-full bg-gold px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ink" title="Club Royalty: lleva una burger de regalo">
                 🎁 Regalo
