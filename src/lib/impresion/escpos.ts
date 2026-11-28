@@ -87,6 +87,20 @@ export class Ticket {
     return this;
   }
 
+  /** Blanco sobre negro (para lo que cocina no puede pasar por alto). */
+  invertido(on = true) {
+    this.b.push(GS, 0x42, on ? 1 : 0);
+    return this;
+  }
+
+  /** Línea en negativo que ocupa todo el ancho (barra negra con texto blanco). */
+  barra(s: string) {
+    this.invertido();
+    for (const l of envolver(s, this.ancho - 2)) this.texto(' ' + l + ' '.repeat(Math.max(1, this.ancho - l.length - 1))).salto();
+    this.invertido(false);
+    return this;
+  }
+
   /** Tamaño: 1 = normal, 2 = doble ancho y alto, 'alto' = solo doble alto. */
   tamano(t: 1 | 2 | 'alto') {
     const n = t === 2 ? 0x11 : t === 'alto' ? 0x01 : 0x00;

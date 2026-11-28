@@ -37,6 +37,7 @@ export default async function ImprimirPedido({
     <>
       <style>{`
         #rb-ticket { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #000; }
+        #rb-ticket .rb-ojo { background: #000; color: #fff; border: 2px solid #000; border-radius: 3px; padding: 1px 6px; margin: 2px 0; font-weight: 800; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @media print {
           @page { size: 80mm auto; margin: 3mm; }
           html, body { background: #fff !important; }
@@ -79,6 +80,9 @@ export default async function ImprimirPedido({
           </p>
         )}
         <div className="my-2 border-t border-dashed border-black" />
+        {!ticket && (p.items.some((it) => it.opciones.length > 0 || it.nota) || p.nota || p.campos_extra.length > 0) && (
+          <p className="rb-ojo mb-2 text-center text-[14px] tracking-wide">!! Pedido con cambios !!</p>
+        )}
 
         {p.items.map((it) => (
           <div key={it.id} className="mb-1.5">
@@ -89,12 +93,12 @@ export default async function ImprimirPedido({
               {ticket && <span className="whitespace-nowrap">{formatPesos(it.total)}</span>}
             </div>
             {it.opciones.map((o, i) => (
-              <p key={i} className={`pl-3 ${ticket ? '' : 'text-[13px] font-semibold'}`}>
+              <p key={i} className={ticket ? 'pl-3' : 'rb-ojo text-[15px]'}>
                 + {o.cantidad > 1 ? `${o.cantidad} ` : ''}
                 {o.nombre}
               </p>
             ))}
-            {it.nota && <p className={`pl-3 ${ticket ? 'italic' : 'text-[13px] font-bold'}`}>» {it.nota}</p>}
+            {it.nota && <p className={ticket ? 'pl-3 italic' : 'rb-ojo text-[15px]'}>» {it.nota}</p>}
           </div>
         ))}
 
@@ -102,7 +106,7 @@ export default async function ImprimirPedido({
           <>
             <div className="my-2 border-t border-dashed border-black" />
             {p.campos_extra.map((c) => (
-              <p key={c.etiqueta} className={ticket ? '' : 'text-[13px] font-bold'}>
+              <p key={c.etiqueta} className={ticket ? '' : 'rb-ojo text-[14px]'}>
                 {c.etiqueta}: {c.valor}
               </p>
             ))}
@@ -112,7 +116,7 @@ export default async function ImprimirPedido({
         {p.nota && (
           <>
             <div className="my-2 border-t border-dashed border-black" />
-            <p className={ticket ? '' : 'text-[13px] font-bold'}>NOTA: {p.nota}</p>
+            <p className={ticket ? '' : 'rb-ojo text-[16px]'}>NOTA: {p.nota}</p>
           </>
         )}
 

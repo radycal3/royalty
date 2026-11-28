@@ -1657,9 +1657,10 @@ function DetallePedido({
                   <span className="text-sm tabular-nums text-text-secondary">{formatPesos(it.total)}</span>
                 </div>
                 {it.opciones.length > 0 && (
-                  <ul className="mt-1 space-y-0.5 pl-6 text-xs text-text-secondary">
+                  <ul className="mt-1 flex flex-wrap gap-1 pl-6">
                     {it.opciones.map((o, i) => (
-                      <li key={i}>
+                      <li key={i} className="rounded-md bg-warning-bg px-2 py-0.5 text-xs font-bold uppercase text-warning">
+                        + 
                         {o.cantidad > 1 ? `${o.cantidad}× ` : ''}
                         {o.nombre}
                         {o.precio > 0 && <span className="text-text-muted"> (+{formatPesos(o.precio * o.cantidad)})</span>}
@@ -1667,7 +1668,7 @@ function DetallePedido({
                     ))}
                   </ul>
                 )}
-                {it.nota && <p className="mt-1 pl-6 text-xs font-medium text-warning">“{it.nota}”</p>}
+                {it.nota && <p className="ml-6 mt-1 rounded-md bg-ink px-2 py-1 text-xs font-bold uppercase text-white">» {it.nota}</p>}
               </li>
             ))}
           </ul>

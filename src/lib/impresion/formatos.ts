@@ -64,20 +64,28 @@ export function comanda(p: PedidoImprimible, tienda = 'Royalty Burgers'): Uint8A
   cabecera(t, p, tienda, 'COMANDA');
   if (p.tipo_entrega === 'delivery' && p.direccion) t.linea(p.direccion + (p.referencia ? ` (${p.referencia})` : ''));
   if (p.cadete_nombre) t.linea(`Cadete: ${p.cadete_nombre}${p.orden_ruta ? ` · parada ${p.orden_ruta}` : ''}`);
+  const cambios = p.items.some((it) => it.opciones.length > 0 || it.nota) || !!p.nota || p.campos_extra.length > 0;
+  if (cambios) {
+    t.separador();
+    t.negrita().tamano('alto').alinear('centro').barra('!! PEDIDO CON CAMBIOS !!').alinear('izq').tamano(1).negrita(false);
+  }
   t.separador();
   for (const it of p.items) {
-    t.negrita().tamano('alto').linea(`${it.cantidad} x ${it.nombre}`).tamano(1);
-    for (const o of it.opciones) t.linea(`   + ${o.cantidad > 1 ? o.cantidad + ' ' : ''}${o.nombre}`);
-    t.negrita(false);
-    if (it.nota) t.negrita().linea(`   >> ${it.nota}`).negrita(false);
+    t.negrita().tamano('alto').linea(`${it.cantidad} x ${it.nombre}`);
+    for (const o of it.opciones) t.barra(`+ ${o.cantidad > 1 ? o.cantidad + ' ' : ''}${o.nombre.toUpperCase()}`);
+    if (it.nota) t.barra(`>> ${it.nota.toUpperCase()}`);
+    t.tamano(1).negrita(false);
+    if (it.opciones.length || it.nota) t.salto();
   }
   if (p.campos_extra.length) {
     t.separador();
-    for (const c of p.campos_extra) t.linea(`${c.etiqueta}: ${c.valor}`);
+    t.negrita().tamano('alto');
+    for (const c of p.campos_extra) t.barra(`${c.etiqueta}: ${c.valor}`.toUpperCase());
+    t.tamano(1).negrita(false);
   }
   if (p.nota) {
     t.separador();
-    t.negrita().tamano('alto').linea(`NOTA: ${p.nota}`).tamano(1).negrita(false);
+    t.negrita().tamano('alto').barra(`NOTA: ${p.nota.toUpperCase()}`).tamano(1).negrita(false);
   }
   return t.cortar().bytes();
 }
