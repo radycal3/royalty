@@ -6,6 +6,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { distanciaKm } from '@/lib/tienda/calculo';
+import { estadoSellos } from '@/lib/tienda/sellos';
 import type { EstadoPedido, OpcionCongelada } from '@/lib/tienda/tipos';
 
 export type Seguimiento = {
@@ -21,7 +22,7 @@ export type Seguimiento = {
   cancelado_motivo: string | null;
   cliente_nombre: string;
   direccion: string | null;
-  items: { nombre: string; cantidad: number; opciones: string[]; nota: string | null; total: number }[];
+  items: { nombre: string; cantidad: number; opciones: string[]; nota: string | null; total: number; es_premio?: boolean }[];
   subtotal: number;
   descuento: number;
   envio: number;
@@ -57,6 +58,15 @@ export type Seguimiento = {
     antes: number;               // entregas que el cadete hace antes de esta
     previas: { lat: number; lng: number }[]; // paradas anteriores, en orden
   } | null;
+  // Club Royalty: tarjeta de sellos de este cliente (solo conteos)
+  club: {
+    meta: number;
+    sellos: number;
+    enCamino: number;
+    premioDisponible: boolean;
+    premioEnCurso: boolean;
+    esPremio: boolean; // este pedido trae el regalo
+  } | null;
 };
 
 export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | null> {
@@ -66,14 +76,14 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
   const { data: p } = await admin
     .from('tienda_pedidos')
     .select(
-      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id, orden_ruta, confirmado_at, es_prueba'
+      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id, orden_ruta, confirmado_at, es_prueba, cliente_telefono, premio_sello'
     )
     .eq('codigo', codigo)
     .maybeSingle();
   if (!p) return null;
 
   const [{ data: items }, { data: cfg }] = await Promise.all([
-    admin.from('tienda_pedido_items').select('nombre, cantidad, opciones, nota, total').eq('pedido_id', p.id),
+    admin.from('tienda_pedido_items').select('nombre, cantidad, opciones, nota, total, es_premio').eq('pedido_id', p.id),
     admin
       .from('tienda_config')
       .select('nombre, lat, lng, whatsapp, direccion, demora_min, transferencia_alias, transferencia_cbu, transferencia_titular, requiere_confirmacion')
@@ -138,6 +148,19 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     }
   }
 
+  let club: Seguimiento['club'] = null;
+  if (p.estado !== 'cancelado') {
+    try {
+      const sc = await estadoSellos(admin, String(p.cliente_telefono), { prueba: !!p.es_prueba });
+      if (sc?.activo) {
+        const { meta, sellos, enCamino, premioDisponible, premioEnCurso } = sc;
+        club = { meta, sellos, enCamino, premioDisponible, premioEnCurso, esPremio: !!p.premio_sello };
+      }
+    } catch {
+      /* los sellos son un extra: si fallan, el seguimiento sigue */
+    }
+  }
+
   const demora = Number(cfg?.demora_min || 35);
   const estimado = new Date(new Date(p.created_at).getTime() + demora * 60000).toISOString();
 
@@ -160,6 +183,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
       opciones: ((it.opciones || []) as OpcionCongelada[]).map((o) => (o.cantidad > 1 ? `${o.cantidad}× ${o.nombre}` : o.nombre)),
       nota: it.nota,
       total: Number(it.total),
+      es_premio: !!it.es_premio,
     })),
     subtotal: Number(p.subtotal),
     // cupón + promociones automáticas
@@ -183,6 +207,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     estimado_at: estimado,
     cadete,
     viaje,
+    club,
   };
 }
 

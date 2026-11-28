@@ -10,6 +10,7 @@ import { marcarConfirmacionWhatsapp, obtenerSeguimiento, type Seguimiento } from
 import { obtenerLinkPagoMP } from '@/app/pedir/actions';
 import { calcularRuta, distanciaM, minutos as aMinutos, rumbo as calcRumbo, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
 import type { MarcadorMapa } from '@/components/tienda/Mapa';
+import TarjetaSellos from '@/app/pedir/TarjetaSellos';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
@@ -422,6 +423,9 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
           </section>
         )}
 
+        {/* ── Club Royalty ───────────────────────────────────────────── */}
+        {s.club && <ClubSeguimiento s={s} />}
+
         {/* ── Resumen ────────────────────────────────────────────────── */}
         <section className="rounded-3xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
           <div className="mb-3 flex items-center justify-between">
@@ -444,7 +448,9 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
                   {it.opciones.length > 0 && <p className="text-xs text-text-muted">{it.opciones.join(' · ')}</p>}
                   {it.nota && <p className="text-xs italic text-text-muted">“{it.nota}”</p>}
                 </div>
-                <span className="shrink-0 text-[15px] tabular-nums text-text-primary">{formatPesos(it.total)}</span>
+                <span className={`shrink-0 text-[15px] tabular-nums ${it.es_premio ? 'font-semibold text-gold-dark' : 'text-text-primary'}`}>
+                  {it.es_premio ? 'Regalo' : formatPesos(it.total)}
+                </span>
               </li>
             ))}
           </ul>
@@ -494,6 +500,28 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
 }
 
 
+// ─── Club Royalty en el seguimiento ──────────────────────────────────────
+function ClubSeguimiento({ s }: { s: Seguimiento }) {
+  const c = s.club!;
+  const entregado = s.estado === 'entregado';
+  let titulo: string;
+  let sub: string;
+  let nuevo: number | null = null;
+  if (c.esPremio) {
+    titulo = entregado ? '¡Disfrutá tu regalo! 👑' : 'Este pedido trae tu burger de regalo 🎁';
+    sub = entregado ? 'Arrancás una tarjeta nueva: tu próximo pedido ya suma el primer sello.' : `Completaste los ${c.meta - 1} sellos. ¡Gracias por elegirnos!`;
+  } else if (entregado) {
+    nuevo = c.sellos;
+    titulo = c.premioDisponible ? `¡Completaste la tarjeta! Tu próximo pedido trae burger doble de regalo` : `¡Sumaste tu sello ${c.sellos}!`;
+    sub = c.premioDisponible ? 'Al pedir, la elegís en el checkout.' : `Te faltan ${c.meta - 1 - c.sellos} para tu burger doble de regalo.`;
+  } else {
+    const n = Math.min(c.sellos + Math.max(c.enCamino, 1), c.meta - 1);
+    titulo = `Cuando te llegue, sumás tu sello ${n}`;
+    sub = n >= c.meta - 1 ? '¡Y el próximo pedido trae burger doble de regalo!' : `Al ${c.meta}° pedido te regalamos una burger doble.`;
+  }
+  return <TarjetaSellos d={{ ...c, premioEnCurso: c.esPremio && !entregado }} titulo={titulo} subtitulo={sub} nuevo={nuevo} />;
+}
+
 // ─── Confirmación por WhatsApp ───────────────────────────────────────────
 
 /** Mensaje armado con el detalle del pedido y el link de seguimiento. */
@@ -503,7 +531,7 @@ function mensajeConfirmacion(s: Seguimiento, codigo: string): string {
   lineas.push(`¡Hola ${s.local.nombre}! Soy ${s.cliente_nombre}. Confirmo mi pedido #${s.numero} 👑${s.es_prueba ? ' (PRUEBA)' : ''}`);
   lineas.push('');
   for (const it of s.items) {
-    lineas.push(`• ${it.cantidad}× ${it.nombre}${it.opciones.length ? ` (${it.opciones.join(', ')})` : ''}`);
+    lineas.push(`${it.es_premio ? '🎁' : '•'} ${it.cantidad}× ${it.nombre}${it.opciones.length ? ` (${it.opciones.join(', ')})` : ''}`);
   }
   lineas.push('');
   lineas.push(s.tipo_entrega === 'delivery' ? `🛵 Envío a ${s.direccion ?? 'mi dirección'}` : `🏪 Lo retiro en el local`);

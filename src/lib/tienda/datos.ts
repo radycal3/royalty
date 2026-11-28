@@ -30,6 +30,11 @@ export async function cargarConfig(admin: SupabaseClient): Promise<TiendaConfig>
     envio_max_km: data.envio_max_km == null ? null : Number(data.envio_max_km),
     google_activo: !!process.env.GOOGLE_MAPS_API_KEY,
     requiere_confirmacion: (data as any).requiere_confirmacion !== false,
+    sellos_activo: (data as any).sellos_activo !== false,
+    sellos_meta: Number((data as any).sellos_meta) || 7,
+    sellos_premios: Array.isArray((data as any).sellos_premios) ? (data as any).sellos_premios : [],
+    sellos_minimo: num((data as any).sellos_minimo),
+    sellos_desde: (data as any).sellos_desde || '2000-01-01',
     // MercadoPago solo si además hay credenciales en el servidor
     pago_mercadopago: !!data.pago_mercadopago && !!process.env.MP_ACCESS_TOKEN,
     mostrar_stock_desde: data.mostrar_stock_desde == null ? 5 : Number(data.mostrar_stock_desde),

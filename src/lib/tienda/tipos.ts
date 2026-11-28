@@ -35,6 +35,12 @@ export type TiendaConfig = {
   envio_max_km: number | null;
   google_activo: boolean; // hay GOOGLE_MAPS_API_KEY en el servidor
   requiere_confirmacion: boolean; // el cliente confirma por WhatsApp antes de marchar
+  // 053 — Club Royalty (sellos)
+  sellos_activo: boolean;
+  sellos_meta: number;          // el pedido N trae el regalo (ej. 7)
+  sellos_premios: string[];     // tienda_productos que se pueden elegir de regalo
+  sellos_minimo: number;        // subtotal mínimo para que un pedido sume sello
+  sellos_desde: string;         // fecha desde la que cuentan los pedidos
   // 046 — paridad con Pedix
   mostrar_stock_desde: number;
   campos_checkout: CampoCheckout[];

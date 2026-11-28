@@ -6,6 +6,8 @@ import { CrownMark } from '@/components/layout/Brand';
 import ProductoSheet from './ProductoSheet';
 import Carrito from './Carrito';
 import Checkout from './Checkout';
+import TarjetaSellos from './TarjetaSellos';
+import { consultarSellos, type SellosPublicos } from './actions';
 import { desactivarMedicion, medir } from './tracking';
 import {
   avisoStock,
@@ -155,6 +157,21 @@ export default function Tienda({
   const [catActiva, setCatActiva] = useState(categorias[0]?.id);
   const [aviso, setAviso] = useState<string | null>(null);
   const [pulso, setPulso] = useState(0);
+  // Club Royalty: tarjeta del cliente que ya pidió desde este celular
+  const [sellos, setSellos] = useState<SellosPublicos | null>(null);
+  const [conocido, setConocido] = useState(false);
+  useEffect(() => {
+    if (mostrador || !config.sellos_activo) return;
+    let tel = '';
+    try {
+      tel = JSON.parse(localStorage.getItem('rb_cliente_v1') || '{}').telefono || '';
+    } catch {
+      /* sin almacenamiento */
+    }
+    if (!tel) return;
+    setConocido(true);
+    consultarSellos(tel, prueba).then((s) => s?.activo && setSellos(s));
+  }, [mostrador, prueba, config.sellos_activo]);
   const chipsRef = useRef<HTMLDivElement>(null);
 
   // Carrito persistido (se descartan productos que ya no existen)
@@ -400,6 +417,22 @@ export default function Tienda({
               <X className="h-4 w-4" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* ── Club Royalty ─────────────────────────────────────────────── */}
+      {!mostrador && config.sellos_activo && (
+        <div className="mx-auto max-w-3xl px-4 pt-5">
+          {sellos ? (
+            <TarjetaSellos d={sellos} compacta subtitulo="Cada pedido entregado suma un sello. Se cuentan solos con tu WhatsApp." />
+          ) : !conocido ? (
+            <TarjetaSellos
+              d={{ meta: config.sellos_meta, sellos: 0, enCamino: 0, premioDisponible: false, premioEnCurso: false }}
+              compacta
+              titulo={`Tu ${config.sellos_meta}° pedido trae una burger doble de regalo`}
+              subtitulo="Cada pedido entregado suma un sello. Se cuentan solos con tu WhatsApp, sin registrarte."
+            />
+          ) : null}
         </div>
       )}
 

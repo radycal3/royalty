@@ -189,6 +189,54 @@
   animation: rb-respirar 2.2s ease-in-out infinite;
 }
 
+/* ── Club Royalty: tarjeta de sellos ──────────────────────────────────── */
+.rb-club {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgb(226 192 107 / 0.16) 0%, transparent 55%),
+    radial-gradient(90% 120% at 100% 100%, rgb(184 143 60 / 0.14) 0%, transparent 60%),
+    linear-gradient(160deg, #1d170f 0%, #120e09 100%);
+  border: 1px solid rgb(226 192 107 / 0.28);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 20px 50px -24px rgb(0 0 0 / 0.95);
+}
+.rb-sello {
+  background: radial-gradient(circle at 35% 30%, #f6e2a6 0%, #d9b45e 45%, #9c7430 100%);
+  color: #1a140b;
+  box-shadow: 0 0 0 2px rgb(13 11 8 / 0.9), 0 0 0 3px rgb(226 192 107 / 0.55), 0 8px 18px -8px rgb(217 181 96 / 0.7);
+}
+.rb-sello-vacio {
+  border: 1.5px dashed rgb(226 192 107 / 0.28);
+  color: rgb(226 192 107 / 0.4);
+}
+.rb-sello-camino {
+  border: 1.5px dashed rgb(226 192 107 / 0.85);
+  color: #e2c06b;
+  animation: rb-sello-latido 1.8s ease-in-out infinite;
+}
+@keyframes rb-sello-latido {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(226 192 107 / 0.35); }
+  50% { box-shadow: 0 0 0 7px rgb(226 192 107 / 0); }
+}
+@keyframes rb-sello-in {
+  0% { opacity: 0; transform: scale(2.4) rotate(var(--rot, 0deg)); }
+  60% { opacity: 1; transform: scale(0.88) rotate(var(--rot, 0deg)); }
+  100% { opacity: 1; transform: scale(1) rotate(var(--rot, 0deg)); }
+}
+.rb-sello-in {
+  animation: rb-sello-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0s) both;
+}
+.rb-regalo-listo {
+  background: linear-gradient(180deg, #ecd08a 0%, #d6b25c 45%, #b88f3c 100%);
+  color: #15120e;
+  animation: rb-regalo-brillo 2.4s ease-in-out infinite;
+}
+@keyframes rb-regalo-brillo {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(226 192 107 / 0.55), 0 10px 26px -10px rgb(217 181 96 / 0.9); transform: rotate(0deg); }
+  10% { transform: rotate(-8deg); }
+  20% { transform: rotate(8deg); }
+  30% { transform: rotate(0deg); }
+  50% { box-shadow: 0 0 0 10px rgb(226 192 107 / 0), 0 10px 26px -10px rgb(217 181 96 / 0.9); }
+}
+
 /* Leaflet sobre fondo oscuro: controles y atribución legibles */
 .rb-tienda .leaflet-control-attribution {
   background: rgb(13 11 8 / 0.75) !important;
@@ -213,7 +261,10 @@
   .rb-bump,
   .rb-pulso-oro,
   .rb-corona,
-  .rb-respirar {
+  .rb-respirar,
+  .rb-sello-camino,
+  .rb-sello-in,
+  .rb-regalo-listo {
     animation: none !important;
   }
 }

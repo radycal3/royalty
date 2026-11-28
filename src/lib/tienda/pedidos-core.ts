@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import { importarPedidosCore } from '@/lib/import/importar-core';
 import type { PedidoParsed } from '@/lib/utils/pedix-parser';
 import { cotizarEnvio } from './envio';
+import { estadoSellos } from './sellos';
 import { cargarCatalogo, cargarConfig, cargarPromociones, cargarZonas, adminPorDefecto } from './datos';
 import {
   calcularLinea,
@@ -40,6 +41,8 @@ export type NuevoPedidoInput = {
   cupon?: string | null;
   nota?: string;
   campos_extra?: Record<string, string>;
+  /** Club Royalty: burger elegida de regalo (solo si le toca) */
+  premio_producto_id?: string | null;
   // honeypot anti-bots: si viene con texto, se descarta en silencio
   website?: string;
 };
@@ -163,6 +166,7 @@ export async function crearPedidoTienda(
     opciones: OpcionCongelada[];
     nota: string | null;
     total: number;
+    es_premio?: boolean;
   }[] = [];
   const lineasPromo: LineaPromo[] = [];
   // Stock a descontar, agrupado por fila (un mismo ítem puede venir en varias líneas)
@@ -205,6 +209,34 @@ export async function crearPedidoTienda(
       const item = p.opciones.flatMap((x) => x.items).find((x) => x.id === o.item_id);
       if (item?.stock != null) sumarStock('item', item.id, o.por_unidad ? o.cantidad * it.cantidad : o.cantidad, item.nombre);
     }
+  }
+
+  // Club Royalty: el regalo va como una línea más a $0 (no suma al subtotal,
+  // ni a promos ni al mínimo). El servidor vuelve a contar los sellos.
+  let premio = false;
+  if (input.premio_producto_id) {
+    const s = await estadoSellos(admin, telefono, { config, prueba: !!opts.prueba });
+    if (!s?.premioDisponible || !s.premios.some((x) => x.id === input.premio_producto_id)) {
+      return { ok: false, mensaje: 'Tu regalo del Club Royalty ya no está disponible para este pedido. Revisá el carrito.' };
+    }
+    const p = productos.get(input.premio_producto_id);
+    const l = p ? calcularLinea(p, [], 1, { itemSistema: catalogo.itemSistema }) : null;
+    if (!p || !l?.ok) return { ok: false, mensaje: 'Esa burger de regalo no está disponible ahora. Elegí otra.' };
+    lineas.push({
+      tienda_producto_id: p.id,
+      producto_id: catalogo.productoSistema.get(p.id) ?? null,
+      presentacion_id: null,
+      presentacion_nombre: null,
+      nombre: `${p.nombre} · REGALO ${s.meta}° PEDIDO`,
+      precio_unitario: 0,
+      cantidad: 1,
+      opciones: l.opciones.map((o) => ({ ...o, precio: 0 })),
+      nota: null,
+      total: 0,
+      es_premio: true,
+    });
+    if (p.stock != null) sumarStock('producto', p.id, 1, p.nombre);
+    premio = true;
   }
 
   // Promociones automáticas (recalculadas acá)
@@ -284,6 +316,7 @@ export async function crearPedidoTienda(
       campos_extra: campos.limpios,
       stock_descontado: stockDescontado,
       cupon_codigo: cupon?.codigo ?? null,
+      premio_sello: premio,
       envio: tot.envio,
       total: tot.total,
       medio_pago: medio,

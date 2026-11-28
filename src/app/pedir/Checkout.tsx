@@ -6,7 +6,9 @@ import { Banknote, Bike, CreditCard, Landmark, Loader2, Sparkles, Store, Tag, X 
 import { medir } from './tracking';
 import Sheet from './Sheet';
 import DireccionPicker, { type ValorDireccion } from './DireccionPicker';
-import { cotizarEnvioPublico, crearPedido, validarCupon, type CotizacionPublica } from './actions';
+import { consultarSellos, cotizarEnvioPublico, crearPedido, validarCupon, type CotizacionPublica, type SellosPublicos } from './actions';
+import TarjetaSellos from './TarjetaSellos';
+import { Check, Gift } from 'lucide-react';
 import {
   calcularPromos,
   calcularTotales,
@@ -113,6 +115,28 @@ export default function Checkout({
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [intento, setIntento] = useState(false);
+  // Club Royalty: sellos de este WhatsApp y burger elegida de regalo
+  const [sellos, setSellos] = useState<SellosPublicos | null>(null);
+  const [premioId, setPremioId] = useState<string | null>(null);
+  const [recarga, setRecarga] = useState(0);
+  useEffect(() => {
+    if (!abierto || !config.sellos_activo || !telefonoValido(telefono)) {
+      setSellos(null);
+      return;
+    }
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const s = await consultarSellos(telefono, prueba);
+      if (!vivo) return;
+      setSellos(s?.activo ? s : null);
+      setPremioId((prev) => (s?.premioDisponible ? (s.premios.some((x) => x.id === prev) ? prev : s.premios[0]?.id ?? null) : null));
+    }, 450);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [abierto, telefono, prueba, config.sellos_activo, recarga]);
+  const premioElegido = sellos?.premioDisponible ? sellos.premios.find((x) => x.id === premioId) ?? null : null;
 
   // Datos guardados de la última compra
   useEffect(() => {
@@ -236,10 +260,12 @@ export default function Checkout({
       website,
       mostrador,
       prueba: prueba ?? undefined,
+      premio_producto_id: premioElegido?.id ?? null,
     });
     if (!r.ok) {
       setEnviando(false);
       setError(r.mensaje);
+      setRecarga((n) => n + 1);
       return;
     }
     if (!mostrador && !prueba) await medir('compra', { pedido_id: r.id, valor: r.total });
@@ -341,6 +367,57 @@ export default function Checkout({
             name="website"
             className="absolute -left-[9999px] h-0 w-0 opacity-0"
           />
+          {sellos && (
+            <div className="space-y-3">
+              <TarjetaSellos
+                d={sellos}
+                compacta
+                subtitulo={
+                  sellos.premioDisponible
+                    ? 'Elegí tu burger: va en este pedido, sin cargo.'
+                    : 'Este pedido suma un sello cuando te llegue.'
+                }
+              />
+              {sellos.premioDisponible && (
+                <div className="grid gap-2" role="radiogroup" aria-label="Burger de regalo">
+                  {sellos.premios.map((p) => {
+                    const sel = premioId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={sel}
+                        onClick={() => setPremioId(p.id)}
+                        className={`flex items-center gap-3 rounded-2xl border p-2 pr-4 text-left transition-all ${
+                          sel ? 'border-gold/70 bg-gold/[0.10] ring-1 ring-gold/40' : 'border-border hover:border-border-strong'
+                        }`}
+                      >
+                        {p.imagen_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.imagen_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+                        ) : (
+                          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gold-bg text-gold-dark">
+                            <Gift className="h-5 w-5" />
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] font-semibold text-text-primary">{p.nombre}</span>
+                          <span className="block text-xs font-semibold text-gold-dark">De regalo · $0</span>
+                        </span>
+                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${sel ? 'rb-oro' : 'border border-border-strong'}`}>
+                          {sel && <Check className="h-3.5 w-3.5" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button type="button" onClick={() => setPremioId(null)} className={`text-left text-xs ${premioId ? 'text-text-muted underline' : 'font-semibold text-text-secondary'}`}>
+                    {premioId ? 'Prefiero guardarlo para otro pedido' : 'Guardado para el próximo pedido ✓'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {tipo === 'delivery' ? (
@@ -535,6 +612,14 @@ export default function Checkout({
             <div className="flex justify-between py-1 text-positive">
               <span>Cupón</span>
               <span className="tabular-nums">−{formatPesos(tot.descuento)}</span>
+            </div>
+          )}
+          {premioElegido && (
+            <div className="flex justify-between gap-3 py-1 text-gold-dark">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Gift className="h-4 w-4 shrink-0" /> <span className="truncate">Regalo · {premioElegido.nombre}</span>
+              </span>
+              <span className="shrink-0 font-semibold">Gratis</span>
             </div>
           )}
           {tipo === 'delivery' && (

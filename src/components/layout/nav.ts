@@ -21,6 +21,7 @@ import {
   LineChart,
   Wallet,
   TestTube2,
+  Gift,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -102,6 +103,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Ticket,
         description: 'Descuentos con código',
         keywords: 'cupon descuento codigo promo',
+      },
+      {
+        href: '/tienda/sellos',
+        label: 'Club de sellos',
+        icon: Gift,
+        description: 'Tarjeta de sellos: el 7° pedido trae una burger de regalo',
+        keywords: 'sellos club fidelizacion premio regalo clientes frecuentes tarjeta',
       },
       {
         href: '/tienda/prueba',

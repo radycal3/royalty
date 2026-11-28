@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/server';
 import { crearPedidoTienda, evaluarCupon, type NuevoPedidoInput } from '@/lib/tienda/pedidos-core';
 import { cotizarEnvio } from '@/lib/tienda/envio';
 import { esTokenPrueba } from '@/lib/tienda/datos';
+import { estadoSellos } from '@/lib/tienda/sellos';
 
 export type ResultadoPedido =
   | { ok: true; id: string; codigo: string; numero: number; total: number; redirigirA?: string }
@@ -153,5 +154,31 @@ export async function cotizarEnvioPublico(lat: number, lng: number): Promise<Cot
     };
   } catch {
     return { ok: false, mensaje: 'No pudimos calcular el envío. Probá de nuevo.', km: null };
+  }
+}
+
+// ─── Club Royalty (sellos) ────────────────────────────────────────────────
+// Devuelve solo el conteo de la tarjeta de ese WhatsApp (sin datos personales).
+
+export type SellosPublicos = {
+  activo: boolean;
+  meta: number;
+  sellos: number;
+  enCamino: number;
+  premioDisponible: boolean;
+  premioEnCurso: boolean;
+  premios: { id: string; nombre: string; imagen_url: string | null }[];
+};
+
+export async function consultarSellos(telefono: string, tokenPrueba?: string | null): Promise<SellosPublicos | null> {
+  try {
+    const admin = createAdminClient();
+    const prueba = await esTokenPrueba(admin, tokenPrueba ?? undefined);
+    const s = await estadoSellos(admin, String(telefono || '').slice(0, 30), { prueba });
+    if (!s) return null;
+    const { canjes: _c, ...publico } = s;
+    return publico;
+  } catch {
+    return null;
   }
 }
