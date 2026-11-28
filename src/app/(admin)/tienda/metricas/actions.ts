@@ -97,6 +97,7 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
         .select('id, numero, estado, tipo_entrega, cliente_nombre, cliente_telefono, lat, lng, zona_nombre, viajes, subtotal, descuento, descuento_promos, cupon_codigo, envio, total, medio_pago, cadete_id, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_motivo, fecha_operativa, equipo:cadete_id(nombre)')
         .gte('fecha_operativa', desde)
         .lte('fecha_operativa', hasta)
+        .eq('es_prueba', false)
         .order('created_at')
         .range(a, b)
     ),

@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 // Rutas públicas de la tienda propia: no requieren sesión. Cada una valida
 // su propio acceso (código de seguimiento, token del cadete, firma de MP).
-const RUTAS_PUBLICAS = ['/pedir', '/seguimiento', '/cadete', '/api/mp']
+const RUTAS_PUBLICAS = ['/pedir', '/seguimiento', '/cadete', '/api/mp', '/api/gps']
 
 export async function middleware(request: NextRequest) {
   if (RUTAS_PUBLICAS.some((r) => request.nextUrl.pathname === r || request.nextUrl.pathname.startsWith(r + '/'))) {

@@ -117,12 +117,15 @@ export default function Tienda({
   zonas,
   categorias,
   mostrador,
+  prueba = null,
   promos = [],
 }: {
   config: TiendaConfig;
   zonas: Zona[];
   categorias: CategoriaTienda[];
   mostrador: boolean;
+  /** Token del modo prueba (día ficticio) o null */
+  prueba?: string | null;
   promos?: Promocion[];
 }) {
   const productos = useMemo(() => new Map(categorias.flatMap((c) => c.productos).map((p) => [p.id, p])), [categorias]);
@@ -170,9 +173,9 @@ export default function Tienda({
 
   // Medición del embudo (no en modo mostrador)
   useEffect(() => {
-    if (mostrador) desactivarMedicion();
+    if (mostrador || prueba) desactivarMedicion();
     else medir('visita');
-  }, [mostrador]);
+  }, [mostrador, prueba]);
 
   useEffect(() => {
     if (productoAbierto && !editando) {
@@ -193,7 +196,7 @@ export default function Tienda({
     return () => clearInterval(t);
   }, [config]);
 
-  const puedePedir = mostrador || (!enPausa(config) && (abierta || config.aceptar_fuera_horario));
+  const puedePedir = mostrador || !!prueba || (!enPausa(config) && (abierta || config.aceptar_fuera_horario));
 
   // Scroll-spy de categorías
   useEffect(() => {
@@ -257,6 +260,9 @@ export default function Tienda({
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-gold/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-gold/10 blur-3xl" />
         <div className="relative mx-auto max-w-3xl px-5 pb-8 pt-8 sm:pt-12">
+          {prueba && (
+            <p className="mb-4 inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">Modo prueba · los pedidos no son reales</p>
+          )}
           {mostrador && (
             <p className="mb-4 inline-flex rounded-full bg-gold px-3 py-1 text-xs font-bold uppercase tracking-wider text-ink">Modo mostrador</p>
           )}
@@ -288,12 +294,12 @@ export default function Tienda({
             )}
           </div>
 
-          {enPausa(config) && !mostrador && (
+          {enPausa(config) && !mostrador && !prueba && (
             <p className="mt-4 rounded-2xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold-light">
               Pausamos los pedidos por un rato{config.pausa_motivo ? `: ${config.pausa_motivo}` : ''}. Volvé en unos minutos.
             </p>
           )}
-          {!abierta && !mostrador && !enPausa(config) && (
+          {!abierta && !mostrador && !prueba && !enPausa(config) && (
             <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
               {config.mensaje_cerrado}
               {config.aceptar_fuera_horario && <span className="mt-1 block text-gold-light">Podés dejar tu pedido igual: lo preparamos apenas abrimos.</span>}
@@ -433,7 +439,7 @@ export default function Tienda({
         onCerrar={() => setCarritoAbierto(false)}
         items={items}
         productos={productos}
-        minimo={mostrador ? 0 : config.minimo_compra}
+        minimo={mostrador || prueba ? 0 : config.minimo_compra}
         promos={promos}
         puedePedir={puedePedir}
         onCantidad={(key, n) => setItems((prev) => prev.map((x) => (x.key === key ? { ...x, cantidad: Math.max(1, Math.min(50, n)) } : x)))}
@@ -459,6 +465,7 @@ export default function Tienda({
         items={items}
         productos={productos}
         mostrador={mostrador}
+        prueba={prueba}
         promos={promos}
         onExito={() => {
           setItems([]);

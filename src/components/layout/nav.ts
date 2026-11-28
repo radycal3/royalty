@@ -20,6 +20,7 @@ import {
   Store,
   LineChart,
   Wallet,
+  TestTube2,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -101,6 +102,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Ticket,
         description: 'Descuentos con código',
         keywords: 'cupon descuento codigo promo',
+      },
+      {
+        href: '/tienda/prueba',
+        label: 'Día de prueba',
+        icon: TestTube2,
+        description: 'Simulá el circuito completo y después borralo',
+        keywords: 'prueba simulacion simulador test ficticio demo',
       },
       {
         href: '/tienda/configuracion',

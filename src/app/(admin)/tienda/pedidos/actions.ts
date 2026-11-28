@@ -39,6 +39,7 @@ export type PedidoTablero = {
   id: string;
   numero: number;
   codigo: string;
+  es_prueba: boolean;
   origen: 'web' | 'mostrador';
   estado: EstadoPedido;
   tipo_entrega: 'delivery' | 'retiro';
@@ -225,6 +226,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       id: p.id,
       numero: p.numero,
       codigo: p.codigo,
+      es_prueba: !!p.es_prueba,
       origen: p.origen,
       estado: p.estado,
       tipo_entrega: p.tipo_entrega,

@@ -18,8 +18,10 @@ function horariosValidos(h: unknown): Horarios | null {
 export async function cargarConfig(admin: SupabaseClient): Promise<TiendaConfig> {
   const { data, error } = await admin.from('tienda_config').select('*').eq('id', 1).single();
   if (error || !data) throw new Error('Falta la configuración de la tienda');
+  // El token del modo prueba nunca sale del servidor (la config viaja al navegador)
+  const { prueba_token: _secreto, ...publica } = data as Record<string, unknown> & { prueba_token?: string };
   return {
-    ...data,
+    ...(publica as any),
     lat: Number(data.lat),
     lng: Number(data.lng),
     minimo_compra: num(data.minimo_compra),
@@ -191,4 +193,11 @@ export async function adminPorDefecto(admin: SupabaseClient): Promise<string> {
   const { data } = await admin.from('usuarios').select('id').eq('rol', 'admin').eq('activo', true).order('created_at').limit(1);
   if (!data?.[0]) throw new Error('No hay usuario admin para registrar el volcado');
   return data[0].id;
+}
+
+/** ¿Este token habilita el modo prueba? (solo servidor) */
+export async function esTokenPrueba(admin: SupabaseClient, token: string | null | undefined): Promise<boolean> {
+  if (!token || !/^[A-Za-z0-9]{16,64}$/.test(token)) return false;
+  const { data } = await admin.from('tienda_config').select('prueba_token').eq('id', 1).single();
+  return !!data?.prueba_token && data.prueba_token === token;
 }

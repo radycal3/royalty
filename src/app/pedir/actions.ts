@@ -9,6 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { crearPedidoTienda, evaluarCupon, type NuevoPedidoInput } from '@/lib/tienda/pedidos-core';
 import { cotizarEnvio } from '@/lib/tienda/envio';
+import { esTokenPrueba } from '@/lib/tienda/datos';
 
 export type ResultadoPedido =
   | { ok: true; id: string; codigo: string; numero: number; total: number; redirigirA?: string }
@@ -72,12 +73,14 @@ async function crearPreferenciaMP(pedido: { id: string; codigo: string; numero: 
   }
 }
 
-export async function crearPedido(input: NuevoPedidoInput & { mostrador?: boolean }): Promise<ResultadoPedido> {
+export async function crearPedido(input: NuevoPedidoInput & { mostrador?: boolean; prueba?: string }): Promise<ResultadoPedido> {
   try {
     const origen = input.mostrador && (await esAdmin()) ? 'mostrador' : 'web';
-    const { mostrador: _m, ...datos } = input;
+    const { mostrador: _m, prueba: tokenPrueba, ...datos } = input;
     const admin = createAdminClient();
-    const r = await crearPedidoTienda(admin, datos, { origen });
+    // Modo prueba: solo con el token secreto vigente (lo valida el servidor)
+    const prueba = await esTokenPrueba(admin, tokenPrueba);
+    const r = await crearPedidoTienda(admin, datos, { origen, prueba });
     if (!r.ok) return r;
 
     if (datos.medio_pago === 'mercadopago') {

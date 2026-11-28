@@ -366,6 +366,9 @@ export default function AppCadete({ token }: { token: string }) {
           </div>
         )}
 
+        {/* GPS en segundo plano */}
+        <GpsSegundoPlano token={token} />
+
         {/* Mi recorrido */}
         {paradas.length > 0 && (
           <Recorrido
@@ -670,6 +673,29 @@ function Recorrido({
           <RefreshCw className={`h-3.5 w-3.5 ${recalculando ? 'animate-spin' : ''}`} /> Recalcular
         </button>
       </div>
+      {(() => {
+        // Google Maps con todas las paradas en el orden del recorrido (navegación
+        // giro a giro en la app que el cadete ya usa). El origen es su ubicación.
+        const con = paradas.filter((p) => p.lat != null && p.lng != null);
+        if (!con.length) return null;
+        const fin = con[con.length - 1];
+        const medio = con.slice(0, -1).map((p) => `${p.lat},${p.lng}`).join('|');
+        const url =
+          `https://www.google.com/maps/dir/?api=1&destination=${fin.lat},${fin.lng}&travelmode=two-wheeler` +
+          (medio ? `&waypoints=${encodeURIComponent(medio)}` : '');
+        return (
+          <div className="px-4 pb-3">
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d9b560] px-4 py-3 text-sm font-bold text-[#15120e] active:scale-[0.98]"
+            >
+              <Navigation className="h-4 w-4" /> Navegar {con.length > 1 ? `las ${con.length} paradas` : 'a la parada'} en Google Maps
+            </a>
+          </div>
+        );
+      })()}
       <div className="px-2 pb-2">
         <Mapa
           centro={posicion ?? local}
@@ -941,5 +967,63 @@ function TarjetaMia({
         )}
       </div>
     </article>
+  );
+}
+
+// Instrucciones para mandar la ubicación con el celular bloqueado (Traccar Client)
+function GpsSegundoPlano({ token }: { token: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [copiado, setCopiado] = useState<string | null>(null);
+  const servidor = typeof window !== 'undefined' ? `${window.location.origin}/api/gps` : '/api/gps';
+  const copiar = async (t: string, k: string) => {
+    try {
+      await navigator.clipboard.writeText(t);
+      setCopiado(k);
+      setTimeout(() => setCopiado(null), 1500);
+    } catch {
+      /* sin portapapeles */
+    }
+  };
+  return (
+    <section className="rounded-3xl border border-white/[0.08] bg-white/[0.03]">
+      <button onClick={() => setAbierto((a) => !a)} className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left">
+        <span>
+          <span className="block text-sm font-semibold text-white">Ubicación con el celular bloqueado</span>
+          <span className="block text-xs text-white/50">Configuralo una vez y el cliente te ve en el mapa aunque guardes el celular</span>
+        </span>
+        <span className="text-xs font-semibold text-[#d9b560]">{abierto ? 'Cerrar' : 'Ver cómo'}</span>
+      </button>
+      {abierto && (
+        <ol className="space-y-3 px-4 pb-4 text-sm text-white/80">
+          <li>
+            1. Instalá <strong className="text-white">Traccar Client</strong> (gratis):{' '}
+            <a className="text-[#d9b560] underline" href="https://play.google.com/store/apps/details?id=org.traccar.client" target="_blank" rel="noreferrer">
+              Android
+            </a>{' '}
+            ·{' '}
+            <a className="text-[#d9b560] underline" href="https://apps.apple.com/app/traccar-client/id843156974" target="_blank" rel="noreferrer">
+              iPhone
+            </a>
+          </li>
+          <li>
+            2. En la app, en <strong className="text-white">Identificador del dispositivo</strong> pegá tu código:
+            <button onClick={() => copiar(token, 'id')} className="mt-1 block w-full truncate rounded-xl bg-black/30 px-3 py-2 text-left font-mono text-xs text-white">
+              {copiado === 'id' ? '¡Copiado!' : token}
+            </button>
+          </li>
+          <li>
+            3. En <strong className="text-white">URL del servidor</strong> pegá:
+            <button onClick={() => copiar(servidor, 'url')} className="mt-1 block w-full truncate rounded-xl bg-black/30 px-3 py-2 text-left font-mono text-xs text-white">
+              {copiado === 'url' ? '¡Copiado!' : servidor}
+            </button>
+          </li>
+          <li>
+            4. Poné <strong className="text-white">Frecuencia: 10</strong> segundos y <strong className="text-white">Precisión: alta</strong>. Dale permiso de ubicación
+            “Siempre” (o “Permitir todo el tiempo”).
+          </li>
+          <li>5. Activá el servicio al empezar el turno y apagalo al terminar. Para guiarte usá Google Maps o Waze como siempre.</li>
+        </ol>
+      )}
+    </section>
   );
 }

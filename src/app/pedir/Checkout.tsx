@@ -65,6 +65,7 @@ export default function Checkout({
   items,
   productos,
   mostrador,
+  prueba = null,
   onExito,
   promos = [],
 }: {
@@ -75,6 +76,7 @@ export default function Checkout({
   items: ItemCarrito[];
   productos: Map<string, ProductoTienda>;
   mostrador: boolean;
+  prueba?: string | null;
   onExito: () => void;
   promos?: Promocion[];
 }) {
@@ -84,7 +86,7 @@ export default function Checkout({
     ...(config.retiro_habilitado ? (['retiro'] as const) : []),
   ];
   // Disponibilidad por horario de cada forma de entrega (el mostrador no tiene restricción)
-  const dispo = (t: TipoEntrega) => (mostrador || config.aceptar_fuera_horario ? { ok: true } : entregaDisponible(config, t));
+  const dispo = (t: TipoEntrega) => (mostrador || prueba || config.aceptar_fuera_horario ? { ok: true } : entregaDisponible(config, t));
   const tiposDisponibles = tiposHabilitados.filter((t) => dispo(t).ok);
   const medios: { key: MedioPago; label: string; detalle: string; icon: typeof Banknote }[] = [
     ...(config.pago_efectivo ? [{ key: 'efectivo' as const, label: 'Efectivo', detalle: 'Pagás al recibir', icon: Banknote }] : []),
@@ -156,7 +158,7 @@ export default function Checkout({
       ? { id: cot.zonaId, nombre: cot.tramo, radio_km: cot.km, costo: cot.costo, minimo: cot.minimo, envio_gratis_desde: cot.envioGratisDesde, viajes: 0 }
       : null;
   const promosAplicadas = useMemo(() => calcularPromos(lineasParaPromos(items, productos), promos, tipo).aplicadas, [items, productos, promos, tipo]);
-  const tot = calcularTotales({ subtotal, tipo, zona, minimoTienda: mostrador ? 0 : config.minimo_compra, cupon, promos: promosAplicadas });
+  const tot = calcularTotales({ subtotal, tipo, zona, minimoTienda: mostrador || prueba ? 0 : config.minimo_compra, cupon, promos: promosAplicadas });
   const camposVisibles = camposParaEntrega(config.campos_checkout || [], tipo);
   // Medios de pago que algún producto del carrito no acepta
   const productosCarrito = items.map((it) => productos.get(it.producto_id)).filter((p): p is ProductoTienda => !!p);
@@ -233,13 +235,14 @@ export default function Checkout({
       campos_extra: camposValores,
       website,
       mostrador,
+      prueba: prueba ?? undefined,
     });
     if (!r.ok) {
       setEnviando(false);
       setError(r.mensaje);
       return;
     }
-    if (!mostrador) await medir('compra', { pedido_id: r.id, valor: r.total });
+    if (!mostrador && !prueba) await medir('compra', { pedido_id: r.id, valor: r.total });
     onExito();
     if (r.redirigirA) window.location.href = r.redirigirA;
     else router.push(`/seguimiento/${r.codigo}`);

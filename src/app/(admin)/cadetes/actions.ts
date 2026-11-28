@@ -591,6 +591,7 @@ export async function obtenerViajesTienda(viernes: string): Promise<ViajesTienda
     .eq('estado', 'entregado')
     .eq('tipo_entrega', 'delivery')
     .not('cadete_id', 'is', null)
+    .eq('es_prueba', false)
     .in('fecha_operativa', fechas);
   if (error) throw new Error(error.message);
   const acc = new Map<string, ViajesTienda>();

@@ -96,7 +96,7 @@ export async function evaluarCupon(
 export async function crearPedidoTienda(
   admin: SupabaseClient,
   input: NuevoPedidoInput,
-  opts: { origen: 'web' | 'mostrador' }
+  opts: { origen: 'web' | 'mostrador'; prueba?: boolean }
 ): Promise<ResultadoCrear> {
   if (input.website) return { ok: false, mensaje: 'No se pudo enviar el pedido' };
 
@@ -107,7 +107,8 @@ export async function crearPedidoTienda(
     cargarPromociones(admin),
   ]);
 
-  if (opts.origen === 'web') {
+  // Modo prueba: sin horario, pausa ni mínimo (es un día ficticio)
+  if (opts.origen === 'web' && !opts.prueba) {
     if (enPausa(config)) {
       return { ok: false, mensaje: config.pausa_motivo ? `Pausamos los pedidos: ${config.pausa_motivo}` : 'Pausamos los pedidos por un rato. Probá en unos minutos.' };
     }
@@ -226,7 +227,7 @@ export async function crearPedidoTienda(
     const p = promosAplicadas.find((x) => x.no_acumulable_cupon);
     return { ok: false, mensaje: `El cupón no se combina con la promo "${p?.nombre ?? ''}". Sacá el cupón para aprovechar la promo.` };
   }
-  if (opts.origen === 'web' && tot.faltaParaMinimo > 0) {
+  if (opts.origen === 'web' && !opts.prueba && tot.faltaParaMinimo > 0) {
     return { ok: false, mensaje: `El pedido mínimo es de $${Math.round(tot.minimo).toLocaleString('es-AR')}` };
   }
 
@@ -262,6 +263,7 @@ export async function crearPedidoTienda(
     .insert({
       codigo,
       origen: opts.origen,
+      es_prueba: !!opts.prueba,
       tipo_entrega: input.tipo_entrega,
       cliente_nombre: nombre,
       cliente_telefono: telefono,
@@ -411,7 +413,8 @@ export async function cambiarEstadoPedido(
 
 export async function volcarAlSistema(admin: SupabaseClient, pedidoId: string): Promise<void> {
   const { data: p } = await admin.from('tienda_pedidos').select('*').eq('id', pedidoId).single();
-  if (!p || p.estado !== 'entregado' || p.importacion_id) return;
+  // Los pedidos de prueba nunca entran a ventas, costos ni stock
+  if (!p || p.estado !== 'entregado' || p.importacion_id || p.es_prueba) return;
   const { data: items } = await admin.from('tienda_pedido_items').select('*').eq('pedido_id', pedidoId);
 
   const mapeos: Record<string, string> = {};

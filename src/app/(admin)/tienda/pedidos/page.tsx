@@ -913,6 +913,7 @@ function TarjetaPedido({
             )}
             #{p.numero}
             {p.origen === 'mostrador' && <Store className="h-3.5 w-3.5 text-text-muted" aria-label="Mostrador" />}
+            {p.es_prueba && <span className="rounded-full bg-[#c2312b] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">Prueba</span>}
           </span>
           <span className={`flex items-center gap-1 text-xs font-semibold tabular-nums ${tonoMin}`}>
             <Clock className="h-3 w-3" />
