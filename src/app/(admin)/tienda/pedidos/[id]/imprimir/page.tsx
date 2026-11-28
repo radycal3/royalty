@@ -4,7 +4,7 @@
 import { notFound } from 'next/navigation';
 import { formatPesos } from '@/lib/tienda/calculo';
 import { obtenerPedidoImprimir } from '../../actions';
-import AutoImprimir from './AutoImprimir';
+import AutoImprimir, { EsperarEstado } from './AutoImprimir';
 import { nombreComanda, precioLinea, textoPago } from '@/lib/impresion/textos';
 
 export const metadata = { title: 'Imprimir pedido', robots: { index: false } };
@@ -25,12 +25,17 @@ export default async function ImprimirPedido({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ formato?: string }>;
+  searchParams: Promise<{ formato?: string; si?: string; listo?: string }>;
 }) {
   const { id } = await params;
-  const { formato } = await searchParams;
+  const { formato, si, listo } = await searchParams;
+  // Impresión automática: primero espera un instante a que se guarde el cambio de estado
+  if (si && !listo) return <EsperarEstado />;
   const p = await obtenerPedidoImprimir(id);
   if (!p) notFound();
+  // ...y solo imprime sola si el pedido llegó (o pasó) a ese estado
+  const ORDEN = ['nuevo', 'preparando', 'listo', 'en_camino', 'entregado'];
+  const noCambio = !!si && (p.estado === 'cancelado' || ORDEN.indexOf(p.estado) < ORDEN.indexOf(si));
   const ticket = formato === 'ticket';
   const pago = p.medio_pago === 'mercadopago' ? 'MercadoPago' : p.medio_pago === 'efectivo' ? 'Efectivo' : 'Transferencia';
 
@@ -48,7 +53,12 @@ export default async function ImprimirPedido({
           .rb-no-print { display: none !important; }
         }
       `}</style>
-      <AutoImprimir />
+      {noCambio && (
+        <p className="rb-no-print mb-3 rounded-xl bg-warning-bg px-3 py-2 text-sm text-warning">
+          El cambio de estado no se guardó, así que no se imprimió sola. Si igual la querés, tocá Imprimir.
+        </p>
+      )}
+      <AutoImprimir auto={!noCambio} />
       <div className="rb-no-print mb-4 flex flex-wrap items-center gap-3 text-sm text-text-secondary">
         <span>Vista previa · {ticket ? 'Ticket con precios' : 'Comanda para cocina'}</span>
         <a className="font-semibold text-brand hover:underline" href={`?formato=${ticket ? 'comanda' : 'ticket'}`}>

@@ -60,10 +60,19 @@ export async function imprimirPedido(
   return { via: 'navegador' };
 }
 
-export function abrirPaginaImpresion(id: string, formato: FormatoImpresion, ventana?: Window | null) {
-  const url = `/tienda/pedidos/${id}/imprimir${formato === 'ticket' ? '?formato=ticket' : ''}`;
-  if (ventana && !ventana.closed) ventana.location.href = url;
-  else window.open(url, '_blank');
+/**
+ * Abre la comanda en una ventana INDEPENDIENTE (noopener): así el diálogo de
+ * impresión no congela el centro de pedidos y se puede seguir trabajando.
+ * `esperar`: la ventana espera un instante a que se guarde el cambio de estado
+ * y solo imprime si el pedido llegó (o pasó) a ese estado.
+ */
+export function abrirPaginaImpresion(id: string, formato: FormatoImpresion, ventana?: Window | null, esperar?: string) {
+  const q = new URLSearchParams();
+  if (formato === 'ticket') q.set('formato', 'ticket');
+  if (esperar) q.set('si', esperar);
+  const url = `/tienda/pedidos/${id}/imprimir${q.toString() ? `?${q}` : ''}`;
+  if (ventana && !ventana.closed) ventana.close();
+  window.open(url, '_blank', 'noopener,width=420,height=680');
 }
 
 const TIPOS: { key: TipoConexion; label: string; desc: string; icon: typeof Usb }[] = [

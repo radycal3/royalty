@@ -61,18 +61,16 @@ export function prepararImpresion(
       cancelar() {},
     };
   }
-  const win = window.open('', '_blank', 'width=420,height=680');
-  if (win) {
-    win.document.title = 'Preparando impresión…';
-    win.document.body.innerHTML = '<p style="font-family:system-ui,sans-serif;padding:18px;color:#555">Preparando la impresión…</p>';
-  }
+  // Se abre YA (dentro del clic, para que no la bloqueen) y en ventana
+  // independiente; la página espera a que el pedido quede en ese estado.
+  if (pedido) abrirPaginaImpresion(pedido.id, formato, null, estado);
+  let abierta = !!pedido;
   return {
     imprimir(id: string) {
-      abrirPaginaImpresion(id, formato, win);
+      if (!abierta) abrirPaginaImpresion(id, formato, null, estado);
+      abierta = true;
     },
-    cancelar() {
-      if (win && !win.closed) win.close();
-    },
+    cancelar() {},
   };
 }
 

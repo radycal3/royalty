@@ -375,12 +375,30 @@ export default function CentroPedidosPage() {
     }
   }
 
-  /** Cambio de estado + impresión automática configurada en este dispositivo. */
+  /** Mueve la tarjeta en pantalla sin esperar al servidor (descarta recargas en vuelo). */
+  function moverLocal(id: string, estado: EstadoPedido) {
+    reqId.current++;
+    setTablero((t) => (t ? { ...t, pedidos: t.pedidos.map((x) => (x.id === id ? { ...x, estado } : x)) } : t));
+  }
+
+  /**
+   * Cambio de estado + impresión automática configurada en este dispositivo.
+   * La tarjeta se mueve al instante; se guarda por detrás y si falla, vuelve.
+   */
   async function moverConImpresion(p: PedidoTablero, estado: EstadoPedido, extra: { cadeteId?: string | null; motivo?: string } = {}) {
     const imp = estado === 'cancelado' ? null : prepararImpresion(estado, p, nombreTienda);
-    const ok = await ejecutar(p.id, () => cambiarEstado(p.id, estado, extra));
+    moverLocal(p.id, estado);
+    let ok = false;
+    try {
+      const r = await cambiarEstado(p.id, estado, extra);
+      ok = r.ok;
+      if (!r.ok) showToast(r.mensaje || 'No se pudo completar', 'error');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Error', 'error');
+    }
     if (ok) imp?.imprimir(p.id);
     else imp?.cancelar();
+    void cargar(fecha);
     return ok;
   }
 
