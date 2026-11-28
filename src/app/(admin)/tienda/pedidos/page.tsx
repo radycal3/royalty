@@ -245,13 +245,37 @@ export default function CentroPedidosPage() {
     return () => clearInterval(iv);
   }, []);
 
-  // Campana repetida mientras haya pedidos sin ver
+  // Campana: suena una vez por cada pedido que entra. Si no estás mirando la
+  // pestaña (oculta o en otra ventana), repite cada 7 s hasta que vuelvas.
+  const prevSinVer = useRef(0);
+  const repetir = useRef(false);
   useEffect(() => {
-    if (!sinVer.length || !sonidoOn) return;
+    const subio = sinVer.length > prevSinVer.current;
+    prevSinVer.current = sinVer.length;
+    if (!sinVer.length) repetir.current = false;
+    if (!subio || !sonidoOn) return;
     sonar();
-    const iv = setInterval(sonar, 7000);
-    return () => clearInterval(iv);
+    if (document.hidden || !document.hasFocus()) repetir.current = true;
   }, [sinVer.length, sonidoOn, sonar]);
+  useEffect(() => {
+    const volvio = () => {
+      if (!document.hidden && document.hasFocus()) repetir.current = false;
+    };
+    document.addEventListener('visibilitychange', volvio);
+    window.addEventListener('focus', volvio);
+    return () => {
+      document.removeEventListener('visibilitychange', volvio);
+      window.removeEventListener('focus', volvio);
+    };
+  }, []);
+  useTickerFondo(() => {
+    if (!repetir.current || !sonidoOn) return;
+    if (!document.hidden && document.hasFocus()) {
+      repetir.current = false;
+      return;
+    }
+    sonar();
+  }, 7000);
 
   // Título de la pestaña
   useEffect(() => {
@@ -575,7 +599,7 @@ export default function CentroPedidosPage() {
             <span className="block font-display text-xl">
               {sinVer.length === 1 ? '¡Entró un pedido nuevo!' : `¡Entraron ${sinVer.length} pedidos nuevos!`}
             </span>
-            <span className="text-sm text-white/60">Tocá para verlos y frenar el sonido</span>
+            <span className="text-sm text-white/60">Tocá para verlos</span>
           </span>
           <span className="rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-ink">Ver</span>
         </button>
