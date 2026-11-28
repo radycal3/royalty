@@ -87,10 +87,11 @@ export default function Mapa({
         scrollWheelZoom: false,
         attributionControl: true,
       });
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      // Teselas estándar de OpenStreetMap: gratis y sin clave (uso moderado,
+      // con atribución, según su política de uso).
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        subdomains: 'abcd',
-        attribution: '© OpenStreetMap · © CARTO',
+        attribution: '© OpenStreetMap',
       }).addTo(map);
       capaRef.current = L.layerGroup().addTo(map);
       map.on('click', (e: Leaflet.LeafletMouseEvent) => {
@@ -194,9 +195,12 @@ export default function Mapa({
 
   // Recentrar cuando cambia el centro pedido (ej. buscó una dirección)
   useEffect(() => {
-    mapRef.current?.setView([centro.lat, centro.lng], mapRef.current.getZoom() < 15 && pin ? 16 : mapRef.current.getZoom(), { animate: true });
+    const map = mapRef.current;
+    if (!map) return;
+    // Nunca aleja: acerca hasta el zoom pedido (ej. 16 al elegir una dirección)
+    map.setView([centro.lat, centro.lng], Math.max(map.getZoom(), zoom), { animate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [centro.lat, centro.lng]);
+  }, [centro.lat, centro.lng, zoom]);
 
   return <div ref={ref} className={`${className} isolate overflow-hidden rounded-2xl bg-surface-sunken`} />;
 }
