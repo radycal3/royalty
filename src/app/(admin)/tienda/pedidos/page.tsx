@@ -712,6 +712,9 @@ export default function CentroPedidosPage() {
         />
       )}
 
+      {/* Viajes de cada cadete en la noche (para responder rápido o reportar) */}
+      {tablero && <ViajesDeLaNoche pedidos={tablero.pedidos} noche={tablero.fecha} />}
+
       {/* Búsqueda, filtros y selección */}
       {tablero && (
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
@@ -1008,6 +1011,46 @@ export default function CentroPedidosPage() {
       />
     </div>
     </ConfirmacionCtx.Provider>
+  );
+}
+
+// ─── Viajes de la noche ──────────────────────────────────────────────────
+function ViajesDeLaNoche({ pedidos, noche }: { pedidos: PedidoTablero[]; noche: string }) {
+  const filas = useMemo(() => {
+    const m = new Map<string, { nombre: string; viajes: number; entregas: number; enRuta: number }>();
+    for (const p of pedidos) {
+      if (!p.cadete_id || p.tipo_entrega !== 'delivery' || p.fecha_operativa !== noche) continue;
+      const f = m.get(p.cadete_id) ?? { nombre: (p.cadete_nombre ?? 'Cadete').replace(/^Prueba\s*·\s*/, ''), viajes: 0, entregas: 0, enRuta: 0 };
+      if (p.estado === 'entregado') {
+        f.viajes += p.viajes || 0;
+        f.entregas++;
+      } else if (p.estado === 'en_camino') f.enRuta++;
+      m.set(p.cadete_id, f);
+    }
+    return [...m.values()].filter((f) => f.entregas || f.enRuta).sort((a, b) => b.viajes - a.viajes || a.nombre.localeCompare(b.nombre));
+  }, [pedidos, noche]);
+  if (!filas.length) return null;
+  const total = filas.reduce((a, f) => a + f.viajes, 0);
+  return (
+    <section className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-surface px-4 py-3">
+      <p className="mr-1 flex items-center gap-1.5 text-sm font-semibold text-text-primary">
+        <Bike className="h-4 w-4 text-gold-dark" /> Viajes de la noche
+        <span className="font-normal text-text-muted">· {total} en total</span>
+      </p>
+      {filas.map((f) => (
+        <span
+          key={f.nombre}
+          title={`${f.entregas} entrega${f.entregas === 1 ? '' : 's'}${f.enRuta ? ` · ${f.enRuta} en camino` : ''}`}
+          className="inline-flex items-center gap-1.5 rounded-full bg-surface-alt px-3 py-1 text-xs text-text-secondary"
+        >
+          <span className="font-semibold text-text-primary">{f.nombre}</span>
+          <span className="font-display text-sm tabular-nums text-gold-dark">{f.viajes}</span>
+          <span className="text-text-muted">
+            viaje{f.viajes === 1 ? '' : 's'} · {f.entregas} entr.{f.enRuta ? ` · ${f.enRuta} en camino` : ''}
+          </span>
+        </span>
+      ))}
+    </section>
   );
 }
 

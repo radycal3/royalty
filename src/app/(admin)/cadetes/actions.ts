@@ -28,7 +28,8 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { crearConsumoCongelado, costoUnitarioProducto } from '@/lib/consumo/registrar-core';
+import { costoUnitarioProducto } from '@/lib/consumo/registrar-core';
+import { calcRoyals, leerConfigCadetes as leerConfig, sincronizarRoyals } from '@/lib/cadetes/jornadas';
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
@@ -145,11 +146,6 @@ function hoyArgentina(): string {
   }).format(new Date());
 }
 
-function calcRoyals(viajes: number, umbral: number | null): number {
-  if (!umbral || umbral <= 0 || viajes <= 0) return 0;
-  return Math.floor(viajes / umbral);
-}
-
 async function exigirAdmin(): Promise<string> {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
@@ -160,23 +156,6 @@ async function exigirAdmin(): Promise<string> {
 }
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-
-async function leerConfig(admin: AdminClient) {
-  const { data, error } = await admin.from('configuracion').select('clave, valor').in('clave', [...CLAVES]);
-  if (error) throw new Error(error.message);
-  const map = new Map<string, string>((data || []).map((c: any) => [c.clave, c.valor]));
-  const faltan = ['cadete_base_minima', 'cadete_valor_viaje', 'costo_empresa_cadete'].filter((k) => !map.get(k));
-  if (faltan.length) {
-    throw new Error(`Falta configuración requerida (${faltan.join(', ')}). Revisá Configuración.`);
-  }
-  return {
-    cadeteBaseMinima: num(map.get('cadete_base_minima')),
-    cadeteValorViaje: num(map.get('cadete_valor_viaje')),
-    costoEmpresaCadete: num(map.get('costo_empresa_cadete')),
-    viajesPorRoyal: num(map.get('cadete_viajes_por_royal')) || 10,
-    productoRoyalId: map.get('producto_consumo_cadete') || null,
-  };
-}
 
 // ─── Semana operativa por defecto ─────────────────────────────────────────
 // La semana a cargar es la del último viernes (hoy incluido). De lunes a
@@ -414,6 +393,7 @@ export async function guardarSemanaCadetes(viernes: string, filasInput: FilaGuar
           viajes_realizados: viajes,
           pago_cadete: Math.max(num(ex.cadete_base_minima_usada), viajes * num(ex.cadete_valor_viaje_usado)),
           royals_ganadas: calcRoyals(viajes, ex.viajes_por_royal_usado),
+          observacion: null, // corregida a mano: la carga automática ya no la pisa
         },
       });
     });
@@ -461,65 +441,6 @@ export async function guardarSemanaCadetes(viernes: string, filasInput: FilaGuar
   }
 
   return { ok: true, insertadas: inserts.length, actualizadas: updates.length, eliminadas: deletes.length, royalsSemana };
-}
-
-// Para cada noche: Royals que DEBERÍA haber (suma de royals_ganadas) vs. las
-// que ya están registradas en el consumo automático. Si difiere, se rehace el
-// consumo de esa noche (costo congelado a la fecha de la noche). Idempotente:
-// volver a guardar sin cambios no toca nada.
-async function sincronizarRoyals(
-  admin: AdminClient,
-  noches: string[],
-  productoRoyalId: string | null,
-  userId: string
-): Promise<number> {
-  const desde = noches[0];
-  const hasta = noches[noches.length - 1];
-  const [{ data: jornadas }, { data: consumos }] = await Promise.all([
-    admin.from('cadetes_jornadas').select('fecha, royals_ganadas').gte('fecha', desde).lte('fecha', hasta),
-    admin
-      .from('consumo_interno')
-      .select('id, fecha, consumo_interno_lineas(cantidad, producto_id)')
-      .eq('origen', 'cadetes')
-      .gte('fecha', desde)
-      .lte('fecha', hasta),
-  ]);
-
-  const deberia = new Map<string, number>();
-  for (const j of (jornadas || []) as any[]) deberia.set(j.fecha, (deberia.get(j.fecha) || 0) + (j.royals_ganadas || 0));
-
-  const actual = new Map<string, { id: string; cantidad: number; productoId: string | null }>();
-  for (const c of (consumos || []) as any[]) {
-    const lineas = c.consumo_interno_lineas || [];
-    actual.set(c.fecha, {
-      id: c.id,
-      cantidad: lineas.reduce((s: number, l: any) => s + l.cantidad, 0),
-      productoId: lineas[0]?.producto_id ?? null,
-    });
-  }
-
-  let total = 0;
-  for (const fecha of noches) {
-    const n = deberia.get(fecha) || 0;
-    total += n;
-    const a = actual.get(fecha);
-    if (a && a.cantidad === n && a.productoId === productoRoyalId) continue;
-    if (!a && n === 0) continue;
-    if (a) {
-      const { error } = await admin.from('consumo_interno').delete().eq('id', a.id);
-      if (error) throw new Error(error.message);
-    }
-    if (n > 0 && productoRoyalId) {
-      await crearConsumoCongelado(admin, {
-        fecha,
-        nota: `Royals de cadetes (${n}) · premio por viajes`,
-        origen: 'cadetes',
-        lineas: [{ productoId: productoRoyalId, cantidad: n }],
-        registradoPor: userId,
-      });
-    }
-  }
-  return total;
 }
 
 // ─── Historial de semanas (para comparar) ────────────────────────────────

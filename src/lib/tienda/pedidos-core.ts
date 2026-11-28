@@ -377,7 +377,7 @@ export async function cambiarEstadoPedido(
 ): Promise<{ ok: true } | { ok: false; mensaje: string }> {
   const { data: p } = await admin
     .from('tienda_pedidos')
-    .select('id, estado, tipo_entrega, cadete_id, pedido_sistema_id, importacion_id, stock_descontado')
+    .select('id, estado, tipo_entrega, cadete_id, pedido_sistema_id, importacion_id, stock_descontado, fecha_operativa, es_prueba')
     .eq('id', pedidoId)
     .single();
   if (!p) return { ok: false, mensaje: 'Pedido no encontrado' };
@@ -438,6 +438,18 @@ export async function cambiarEstadoPedido(
       await reordenarPendientes(admin, p.cadete_id);
     } catch {
       /* el orden es una ayuda: si falla no frena el cambio de estado */
+    }
+  }
+
+  // Jornada del cadete: los viajes de la noche se cargan solos en Cadetes
+  if ((nuevo === 'entregado' || actual === 'entregado') && p.cadete_id && p.tipo_entrega === 'delivery' && !p.es_prueba) {
+    try {
+      const { sincronizarJornadaTienda } = await import('@/lib/cadetes/jornadas');
+      await sincronizarJornadaTienda(admin, p.cadete_id, p.fecha_operativa, await adminPorDefecto(admin));
+    } catch (e) {
+      await admin
+        .from('tienda_pedido_eventos')
+        .insert({ pedido_id: pedidoId, estado: 'aviso_volcado', detalle: `No se pudo cargar la jornada del cadete: ${e instanceof Error ? e.message : 'error'}`.slice(0, 300) });
     }
   }
 

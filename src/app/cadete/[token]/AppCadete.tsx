@@ -108,9 +108,23 @@ function useSeguimiento(token: string, activo: boolean) {
     const iv = setInterval(() => {
       if (pendiente.current && Date.now() - ultimoEnvio.current >= INTERVALO_ENVIO_MS) enviar(pendiente.current);
     }, INTERVALO_ENVIO_MS);
+    // Al volver a la app (por ejemplo desde Google Maps) se manda la ubicación al instante
+    const alVolver = () => {
+      if (document.visibilityState !== 'visible') return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          pendiente.current = pos;
+          enviar(pos);
+        },
+        () => undefined,
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      );
+    };
+    document.addEventListener('visibilitychange', alVolver);
     return () => {
       navigator.geolocation.clearWatch(id);
       clearInterval(iv);
+      document.removeEventListener('visibilitychange', alVolver);
     };
   }, [activo, enviar]);
 
@@ -565,9 +579,6 @@ export default function AppCadete({ token }: { token: string }) {
           </section>
         )}
 
-        {/* Instalar como app (una sola vez, sin viaje en curso) */}
-        {!enCamino && <InstalarApp />}
-
         {/* Mi noche */}
         <section className="rounded-3xl border border-white/[0.08] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-5">
           <h2 className="font-display text-2xl text-white">Mi noche</h2>
@@ -646,9 +657,6 @@ export default function AppCadete({ token }: { token: string }) {
             </div>
           )}
         </section>
-
-        {/* Configuración única: GPS con el celular bloqueado */}
-        <GpsSegundoPlano token={token} />
       </main>
 
       {/* Salir con los elegidos */}
@@ -1090,124 +1098,3 @@ function TarjetaMia({
 }
 
 // Instrucciones para mandar la ubicación con el celular bloqueado (Traccar Client)
-function InstalarApp() {
-  const [evento, setEvento] = useState<any>(null);
-  const [visible, setVisible] = useState(false);
-  const [ios, setIos] = useState(false);
-  useEffect(() => {
-    let cerrado = false;
-    try {
-      cerrado = localStorage.getItem('rb-cadete-instalar') === 'no';
-    } catch {
-      /* sin storage */
-    }
-    const instalada = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone;
-    if (cerrado || instalada) return;
-    const esIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    setIos(esIos);
-    if (esIos) setVisible(true);
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setEvento(e);
-      setVisible(true);
-    };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
-  }, []);
-  if (!visible) return null;
-  const cerrar = () => {
-    setVisible(false);
-    try {
-      localStorage.setItem('rb-cadete-instalar', 'no');
-    } catch {
-      /* sin storage */
-    }
-  };
-  return (
-    <section className="rounded-3xl border border-[#d9b560]/30 bg-[#d9b560]/10 p-4">
-      <p className="font-semibold text-white">📲 Tené la app en tu pantalla</p>
-      {ios ? (
-        <p className="mt-1 text-sm text-white/70">
-          Tocá <strong className="text-white">Compartir</strong> (el cuadrado con la flecha) y después <strong className="text-white">Agregar a inicio</strong>. Así la abrís
-          con un toque, sin buscar el link.
-        </p>
-      ) : (
-        <p className="mt-1 text-sm text-white/70">Un toque y queda como una app: la abrís directo, sin buscar el link.</p>
-      )}
-      <div className="mt-3 flex gap-2">
-        {evento && (
-          <button
-            onClick={async () => {
-              evento.prompt();
-              await evento.userChoice?.catch?.(() => null);
-              cerrar();
-            }}
-            className="flex-1 rounded-2xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] py-3 text-sm font-bold text-[#15120e]"
-          >
-            Instalar app
-          </button>
-        )}
-        <button onClick={cerrar} className="rounded-2xl px-4 py-3 text-sm font-semibold text-white/60">
-          {evento ? 'Ahora no' : 'Entendido'}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function GpsSegundoPlano({ token }: { token: string }) {
-  const [abierto, setAbierto] = useState(false);
-  const [copiado, setCopiado] = useState<string | null>(null);
-  const servidor = typeof window !== 'undefined' ? `${window.location.origin}/api/gps` : '/api/gps';
-  const copiar = async (t: string, k: string) => {
-    try {
-      await navigator.clipboard.writeText(t);
-      setCopiado(k);
-      setTimeout(() => setCopiado(null), 1500);
-    } catch {
-      /* sin portapapeles */
-    }
-  };
-  return (
-    <section className="rounded-3xl border border-white/[0.08] bg-white/[0.03]">
-      <button onClick={() => setAbierto((a) => !a)} className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left">
-        <span>
-          <span className="block text-sm font-semibold text-white">Ubicación con el celular bloqueado</span>
-          <span className="block text-xs text-white/50">Configuralo una vez y el cliente te ve en el mapa aunque guardes el celular</span>
-        </span>
-        <span className="text-xs font-semibold text-[#d9b560]">{abierto ? 'Cerrar' : 'Ver cómo'}</span>
-      </button>
-      {abierto && (
-        <ol className="space-y-3 px-4 pb-4 text-sm text-white/80">
-          <li>
-            1. Instalá <strong className="text-white">Traccar Client</strong> (gratis):{' '}
-            <a className="text-[#d9b560] underline" href="https://play.google.com/store/apps/details?id=org.traccar.client" target="_blank" rel="noreferrer">
-              Android
-            </a>{' '}
-            ·{' '}
-            <a className="text-[#d9b560] underline" href="https://apps.apple.com/app/traccar-client/id843156974" target="_blank" rel="noreferrer">
-              iPhone
-            </a>
-          </li>
-          <li>
-            2. En la app, en <strong className="text-white">Identificador del dispositivo</strong> pegá tu código:
-            <button onClick={() => copiar(token, 'id')} className="mt-1 block w-full truncate rounded-xl bg-black/30 px-3 py-2 text-left font-mono text-xs text-white">
-              {copiado === 'id' ? '¡Copiado!' : token}
-            </button>
-          </li>
-          <li>
-            3. En <strong className="text-white">URL del servidor</strong> pegá:
-            <button onClick={() => copiar(servidor, 'url')} className="mt-1 block w-full truncate rounded-xl bg-black/30 px-3 py-2 text-left font-mono text-xs text-white">
-              {copiado === 'url' ? '¡Copiado!' : servidor}
-            </button>
-          </li>
-          <li>
-            4. Poné <strong className="text-white">Frecuencia: 10</strong> segundos y <strong className="text-white">Precisión: alta</strong>. Dale permiso de ubicación
-            “Siempre” (o “Permitir todo el tiempo”).
-          </li>
-          <li>5. Activá el servicio al empezar el turno y apagalo al terminar. Para guiarte usá Google Maps o Waze como siempre.</li>
-        </ol>
-      )}
-    </section>
-  );
-}
