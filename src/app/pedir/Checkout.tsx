@@ -600,7 +600,8 @@ export default function Checkout({
         <Campo label="Nota para el local (opcional)">
           <textarea
             value={nota}
-            onChange={(e) => setNota(e.target.value.slice(0, 300))}
+            onChange={(e) => setNota(e.target.value.replace(/\s*\n\s*/g, ' ').slice(0, 90))}
+            maxLength={90}
             rows={2}
             placeholder="Algo que tengamos que saber"
             className="w-full resize-none rounded-2xl border border-border bg-surface-alt px-4 py-3 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none focus:ring-2 focus:ring-gold/30 focus:ring-2 focus:ring-gold/30"

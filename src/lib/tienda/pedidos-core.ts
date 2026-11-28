@@ -196,7 +196,7 @@ export async function crearPedidoTienda(
       precio_unitario: l.base,
       cantidad: it.cantidad,
       opciones: l.opciones,
-      nota: (it.nota || '').trim().slice(0, 200) || null,
+      nota: (it.nota || '').replace(/\s+/g, ' ').trim().slice(0, 90) || null,
       total: l.total,
     });
     lineasPromo.push({ key: String(idx), producto_id: p.id, categoria_id: p.categoria_id, cantidad: it.cantidad, unitario: l.unitario });
@@ -324,7 +324,7 @@ export async function crearPedidoTienda(
       total: tot.total,
       medio_pago: medio,
       paga_con: pagaCon,
-      nota: (input.nota || '').trim().slice(0, 300) || null,
+      nota: (input.nota || '').replace(/\s+/g, ' ').trim().slice(0, 90) || null,
       fecha_operativa: fechaOperativa(),
       // el mostrador carga pedidos ya tomados: arrancan en preparación
       estado: opts.origen === 'mostrador' ? 'preparando' : 'nuevo',

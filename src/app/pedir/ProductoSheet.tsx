@@ -435,7 +435,8 @@ export default function ProductoSheet({
           <span className="text-[15px] font-semibold text-text-primary">¿Algún comentario?</span>
           <textarea
             value={nota}
-            onChange={(e) => setNota(e.target.value.slice(0, 200))}
+            onChange={(e) => setNota(e.target.value.replace(/\s*\n\s*/g, ' ').slice(0, 90))}
+            maxLength={90}
             rows={2}
             placeholder="Ej: sin cebolla, la carne bien cocida"
             className="mt-2 w-full resize-none rounded-2xl border border-border bg-surface-alt px-4 py-3 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none"
