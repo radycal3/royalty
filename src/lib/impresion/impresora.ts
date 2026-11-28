@@ -201,7 +201,7 @@ function mensajeError(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
   if (/No device selected|cancel|chooser/i.test(m)) return 'No se eligió ninguna impresora';
   if (/Access denied|claimInterface|Unable to claim/i.test(m))
-    return 'El sistema está usando la impresora. Cerrá otros programas que la usen (en Windows puede hacer falta instalar el driver WinUSB).';
+    return 'La compu ya tiene esta impresora instalada y no la suelta. No hace falta conectarla acá: dejá la conexión directa sin usar y las comandas se imprimen igual por la impresora instalada (desde la ventana de impresión).';
   if (/already open/i.test(m)) return 'El puerto ya está abierto en otra pestaña';
   return m || 'No se pudo conectar';
 }
