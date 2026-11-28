@@ -248,14 +248,30 @@ export default function Tienda({
   const productos = useMemo(() => new Map(categorias.flatMap((c) => c.productos).map((p) => [p.id, p])), [categorias]);
   const todos = useMemo(() => categorias.flatMap((c) => c.productos), [categorias]);
   // Ranking real de ventas: carrusel + insignia "Más pedida" en el top 3
-  const top = useMemo(
-    () =>
-      todos
-        .filter((p) => (vendidas[p.id] || 0) > 0 && !productoAgotado(p) && !/^promo/i.test(p.nombre))
-        .sort((a, b) => (vendidas[b.id] || 0) - (vendidas[a.id] || 0))
-        .slice(0, 6),
-    [todos, vendidas]
-  );
+  // Solo burgers (no bebidas ni complementos) y una por línea: si la Bacon
+  // Royal Triple y la Doble son las dos más vendidas, se muestra la Triple y el
+  // lugar siguiente va a otra burger. Así el carrusel muestra variedad real.
+  const top = useMemo(() => {
+    const burgers = categorias.filter((c) => /burger|hamburgues/i.test(c.nombre)).flatMap((c) => c.productos);
+    const base = burgers.length ? burgers : todos;
+    const linea = (n: string) =>
+      n
+        .toLowerCase()
+        .replace(/\s*\+.*$/, '')
+        .replace(/\s+(simple|doble|triple)$/, '')
+        .trim();
+    const vistas = new Set<string>();
+    return base
+      .filter((p) => (vendidas[p.id] || 0) > 0 && !productoAgotado(p) && !/^promo/i.test(p.nombre))
+      .sort((a, b) => (vendidas[b.id] || 0) - (vendidas[a.id] || 0))
+      .filter((p) => {
+        const k = linea(p.nombre);
+        if (vistas.has(k)) return false;
+        vistas.add(k);
+        return true;
+      })
+      .slice(0, 6);
+  }, [categorias, todos, vendidas]);
   const rankingDe = useMemo(() => new Map(top.slice(0, 3).map((p, i) => [p.id, i + 1])), [top]);
   const [items, setItems] = useState<ItemCarrito[]>([]);
   const [cargado, setCargado] = useState(false);
