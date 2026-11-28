@@ -434,6 +434,21 @@ export default function Tienda({
 
   return (
     <div className="min-h-dvh pb-32">
+      {mostrador ? (
+        /* Carga de un pedido de WhatsApp: sin portada, directo a la carta */
+        <header className="sticky top-0 z-30 border-b border-gold/20 bg-ink/95 px-4 py-3 text-white backdrop-blur">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="rb-oro inline-flex rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider">Cargando un pedido de WhatsApp</p>
+              {prueba && <p className="inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">Modo prueba</p>}
+            </div>
+            <a href="/tienda/pedidos" className="text-xs font-semibold text-gold hover:underline">
+              ← Volver al panel
+            </a>
+          </div>
+        </header>
+      ) : (
+        <>
       {/* ── Hero cinematográfico ─────────────────────────────────────── */}
       <header className="relative isolate overflow-hidden bg-ink text-white">
         {/* Foto de fondo con Ken Burns, muy oscurecida */}
@@ -541,6 +556,8 @@ export default function Tienda({
         </div>
         <div className="pointer-events-none absolute inset-x-8 bottom-0 h-px bg-gradient-to-r from-transparent via-gold/50 to-transparent" />
       </header>
+        </>
+      )}
 
       {/* ── Anuncio ──────────────────────────────────────────────────── */}
       {anuncioVisible && (config.anuncio_titulo || config.anuncio_texto) && (

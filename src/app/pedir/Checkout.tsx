@@ -92,7 +92,7 @@ export default function Checkout({
   const tiposDisponibles = tiposHabilitados.filter((t) => dispo(t).ok);
   const medios: { key: MedioPago; label: string; detalle: string; icon: typeof Banknote }[] = [
     ...(config.pago_efectivo ? [{ key: 'efectivo' as const, label: 'Efectivo', detalle: 'Pagás al recibir', icon: Banknote }] : []),
-    ...(config.pago_transferencia ? [{ key: 'transferencia' as const, label: 'Transferencia', detalle: 'Te mostramos el alias al confirmar', icon: Landmark }] : []),
+    ...(config.pago_transferencia ? [{ key: 'transferencia' as const, label: 'Transferencia', detalle: config.transferencia_alias || config.transferencia_cbu ? 'Te mostramos el alias al confirmar' : 'Te pasamos el alias por WhatsApp', icon: Landmark }] : []),
     ...(config.pago_mercadopago ? [{ key: 'mercadopago' as const, label: 'MercadoPago', detalle: 'Tarjeta o dinero en cuenta', icon: CreditCard }] : []),
   ];
 
@@ -141,7 +141,8 @@ export default function Checkout({
   // Datos guardados de la última compra
   useEffect(() => {
     if (!abierto) return;
-    const c = leerCliente();
+    // Pedido de WhatsApp: cada cliente es otro, el formulario arranca vacío
+    const c: Partial<DatosCliente> = mostrador ? {} : leerCliente();
     if (c.nombre) setNombre(c.nombre);
     if (c.telefono) setTelefono(c.telefono);
     if (c.direccion || c.lat != null) setDir({ direccion: c.direccion || '', lat: c.lat ?? null, lng: c.lng ?? null });
@@ -235,7 +236,7 @@ export default function Checkout({
     if (errores.length || !medio) return;
     setEnviando(true);
     try {
-      localStorage.setItem(
+      if (!mostrador) localStorage.setItem(
         CLAVE_CLIENTE,
         JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo, edificio, pisoDepto } satisfies DatosCliente)
       );
@@ -270,6 +271,11 @@ export default function Checkout({
     }
     if (!mostrador && !prueba) await medir('compra', { pedido_id: r.id, valor: r.total });
     onExito();
+    // Pedido de WhatsApp: vuelve al panel (desde la tarjeta se comparte el seguimiento)
+    if (mostrador) {
+      router.push('/tienda/pedidos');
+      return;
+    }
     if (r.redirigirA) window.location.href = r.redirigirA;
     else router.push(`/seguimiento/${r.codigo}?nuevo=1`);
   }
