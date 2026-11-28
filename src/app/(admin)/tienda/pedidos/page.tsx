@@ -64,7 +64,7 @@ import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Fi
 import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
 import { BotonImpresora, imprimirPedido } from './Impresora';
 import { ModalArmarViaje, ModalAvisarClientes, estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
-import { SelectCadete } from './SelectCadete';
+import { ModalLinkCadete, SelectCadete } from './SelectCadete';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
@@ -222,6 +222,7 @@ export default function CentroPedidosPage() {
   const [armando, setArmando] = useState(false);
   const [preArmar, setPreArmar] = useState<string[]>([]);
   const [avisar, setAvisar] = useState<string[]>([]);
+  const [linkDe, setLinkDe] = useState<string | null>(null);
   const vistos = useRef<Set<string> | null>(null);
   const reqId = useRef(0);
   const { sonar, activar, bloqueado } = useCampana();
@@ -932,7 +933,11 @@ export default function CentroPedidosPage() {
         onClose={() => setAbierto(null)}
         onAvanzar={(cad) => detalle && avanzar(detalle, cad)}
         onEstado={(estado) => detalle && moverConImpresion(detalle, estado)}
-        onCadete={(cad) => detalle && ejecutar(detalle.id, () => asignarCadete(detalle.id, cad), cad ? 'Cadete asignado' : 'Cadete quitado')}
+        onCadete={async (cad) => {
+          if (!detalle) return;
+          const ok = await ejecutar(detalle.id, () => asignarCadete(detalle.id, cad), cad ? 'Cadete asignado' : 'Cadete quitado');
+          if (ok && cad) setLinkDe(cad);
+        }}
         onPagado={(v) => detalle && ejecutar(detalle.id, () => marcarPagado(detalle.id, v), v ? 'Marcado como pagado' : 'Marcado como no pagado')}
         onNota={(t) => detalle && ejecutar(detalle.id, () => guardarNotaInterna(detalle.id, t), 'Nota guardada')}
         onReintentar={() => detalle && ejecutar(detalle.id, () => reintentarVolcado(detalle.id), 'Pedido pasado al sistema')}
@@ -978,6 +983,7 @@ export default function CentroPedidosPage() {
       />
 
       <ModalAvisarClientes pedidos={pedidos.filter((p) => avisar.includes(p.id))} onClose={() => setAvisar([])} />
+      <ModalLinkCadete cadeteId={linkDe} onClose={() => setLinkDe(null)} />
 
       <ModalEditar
         p={editando}

@@ -1178,3 +1178,25 @@ export async function crearCadeteRapido(
   if (error || !data) return { ok: false, mensaje: error?.code === '23505' ? 'Ya existe alguien con ese nombre' : error?.message || 'No se pudo crear' };
   return { ok: true, id: data.id, nombre, token, telefono, existia: false };
 }
+
+// ─── Link de la app del cadete (para mandárselo al asignarle un viaje) ─────
+export async function linkCadete(
+  cadeteId: string
+): Promise<{ ok: true; nombre: string; token: string; telefono: string | null } | { ok: false; mensaje: string }> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+  const { data: c } = await admin.from('equipo').select('id, nombre, rol, telefono, acceso_token').eq('id', cadeteId).maybeSingle();
+  if (!c || c.rol !== 'cadete') return { ok: false, mensaje: 'Cadete no encontrado' };
+  let token = c.acceso_token as string | null;
+  if (!token) {
+    const { randomBytes } = await import('crypto');
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    token = Array.from(randomBytes(24), (b) => abc[b % abc.length]).join('');
+    const { error } = await admin.from('equipo').update({ acceso_token: token }).eq('id', c.id).is('acceso_token', null);
+    if (error) return { ok: false, mensaje: error.message };
+    // Si justo otro lo generó al mismo tiempo, usar ese
+    const { data: re } = await admin.from('equipo').select('acceso_token').eq('id', c.id).single();
+    token = (re?.acceso_token as string) || token;
+  }
+  return { ok: true, nombre: c.nombre, token, telefono: c.telefono ?? null };
+}

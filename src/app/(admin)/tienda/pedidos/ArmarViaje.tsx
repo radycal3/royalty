@@ -12,7 +12,7 @@ import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { calcularRuta, minutos, optimizarParadas, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
 import type { MarcadorMapa } from '@/components/tienda/Mapa';
 import type { CadeteActivo, PedidoTablero } from './actions';
-import { SelectCadete } from './SelectCadete';
+import { LinkDelCadete, SelectCadete } from './SelectCadete';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
@@ -253,6 +253,8 @@ export function ModalAvisarClientes({ pedidos, onClose }: { pedidos: PedidoTable
   }, [pedidos.map((p) => p.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lista = [...pedidos].sort((a, b) => (a.orden_ruta ?? 99) - (b.orden_ruta ?? 99));
+  const cadetesDelViaje = Array.from(new Set(pedidos.map((p) => p.cadete_id).filter(Boolean))) as string[];
+  const cadeteDelViaje = cadetesDelViaje.length === 1 ? cadetesDelViaje[0] : null;
 
   async function copiar(p: PedidoTablero) {
     try {
@@ -275,6 +277,11 @@ export function ModalAvisarClientes({ pedidos, onClose }: { pedidos: PedidoTable
         </Button>
       }
     >
+      {cadeteDelViaje && (
+        <div className="mb-4">
+          <LinkDelCadete cadeteId={cadeteDelViaje} compacto />
+        </div>
+      )}
       <p className="mb-3 text-sm text-text-secondary">
         Cada cliente recibe su link para ver la moto en vivo y cuánto falta. Tocá WhatsApp en cada uno (se abre con el mensaje armado).
       </p>

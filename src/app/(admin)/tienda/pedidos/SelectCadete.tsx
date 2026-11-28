@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { Check, Copy, MessageCircle, UserPlus } from 'lucide-react';
 import { Button, Input, Modal } from '@/components/ui';
 import { linkWhatsApp } from '@/lib/tienda/calculo';
-import { crearCadeteRapido, type CadeteActivo } from './actions';
+import { crearCadeteRapido, linkCadete, type CadeteActivo } from './actions';
 import { estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
 
 const NUEVO = '__nuevo__';
@@ -93,15 +93,12 @@ function ModalNuevoCadete({
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [creado, setCreado] = useState<{ nombre: string; link: string; telefono: string | null; existia: boolean } | null>(null);
-  const [copiado, setCopiado] = useState(false);
-
   useEffect(() => {
     if (open) {
       setNombre('');
       setTelefono('');
       setError(null);
       setCreado(null);
-      setCopiado(false);
     }
   }, [open]);
 
@@ -124,20 +121,6 @@ function ModalNuevoCadete({
     }
   }
 
-  async function copiar() {
-    if (!creado) return;
-    try {
-      await navigator.clipboard.writeText(creado.link);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 1800);
-    } catch {
-      /* sin portapapeles */
-    }
-  }
-
-  const mensaje = creado
-    ? `¡Hola ${creado.nombre}! Este es tu link de Royalty para llevar los pedidos: ${creado.link}\n\nAbrilo, tocá "Permitir" cuando te pida la ubicación y dejalo abierto mientras repartís.`
-    : '';
 
   return (
     <Modal
@@ -167,21 +150,7 @@ function ModalNuevoCadete({
             {creado.existia ? 'Ya estaba cargado: lo reactivamos y quedó asignado.' : 'Quedó guardado y asignado a este pedido.'} Mandale su link para que
             vea sus pedidos y el cliente lo vea moverse:
           </p>
-          <div className="break-all rounded-xl border border-border bg-surface-alt px-3 py-2.5 font-mono text-sm text-text-primary">{creado.link}</div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button variant="secondary" onClick={copiar}>
-              {copiado ? <Check className="h-4 w-4 text-positive" /> : <Copy className="h-4 w-4" />}
-              {copiado ? 'Copiado' : 'Copiar link'}
-            </Button>
-            <a
-              href={creado.telefono ? linkWhatsApp(creado.telefono, mensaje) : `https://wa.me/?text=${encodeURIComponent(mensaje)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1f9d55] px-4 py-2 text-sm font-semibold text-white hover:bg-[#188a49]"
-            >
-              <MessageCircle className="h-4 w-4" /> Mandar por WhatsApp
-            </a>
-          </div>
+          <BotonesLink nombre={creado.nombre} link={creado.link} telefono={creado.telefono} />
         </div>
       ) : (
         <form
@@ -203,6 +172,91 @@ function ModalNuevoCadete({
           <button type="submit" hidden />
         </form>
       )}
+    </Modal>
+  );
+}
+
+function mensajeLink(nombre: string, link: string) {
+  return `¡Hola ${nombre}! Este es tu link de Royalty para llevar los pedidos: ${link}\n\nAbrilo, tocá "Permitir" cuando te pida la ubicación y dejalo abierto mientras repartís.`;
+}
+
+/** Link + "Copiar" + "Mandar por WhatsApp" (con el mensaje ya armado). */
+function BotonesLink({ nombre, link, telefono, compacto }: { nombre: string; link: string; telefono: string | null; compacto?: boolean }) {
+  const [copiado, setCopiado] = useState(false);
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1800);
+    } catch {
+      /* sin portapapeles */
+    }
+  }
+  const msg = mensajeLink(nombre, link);
+  return (
+    <div className="space-y-2">
+      {!compacto && <div className="break-all rounded-xl border border-border bg-surface-alt px-3 py-2.5 font-mono text-sm text-text-primary">{link}</div>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" size={compacto ? 'sm' : undefined} onClick={copiar}>
+          {copiado ? <Check className="h-4 w-4 text-positive" /> : <Copy className="h-4 w-4" />}
+          {copiado ? 'Copiado' : 'Copiar link'}
+        </Button>
+        <a
+          href={telefono ? linkWhatsApp(telefono, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#1f9d55] font-semibold text-white hover:bg-[#188a49] ${compacto ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
+        >
+          <MessageCircle className="h-4 w-4" /> {compacto ? 'WhatsApp' : 'Mandar por WhatsApp'}
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/** Busca (o crea) el link del cadete y lo muestra para mandárselo. */
+export function LinkDelCadete({ cadeteId, compacto }: { cadeteId: string; compacto?: boolean }) {
+  const [datos, setDatos] = useState<{ nombre: string; link: string; telefono: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setDatos(null);
+    setError(null);
+    linkCadete(cadeteId)
+      .then((r) => {
+        if (!vivo) return;
+        if (r.ok) setDatos({ nombre: r.nombre, link: `${window.location.origin}/cadete/${r.token}`, telefono: r.telefono });
+        else setError(r.mensaje);
+      })
+      .catch(() => vivo && setError('No se pudo obtener el link'));
+    return () => {
+      vivo = false;
+    };
+  }, [cadeteId]);
+  if (error) return <p className="text-xs text-negative">{error}</p>;
+  if (!datos) return <p className="text-xs text-text-muted">Buscando el link del cadete…</p>;
+  return (
+    <div className="rounded-xl border border-gold/40 bg-gold-bg/40 p-3">
+      <p className="mb-2 text-sm font-semibold text-text-primary">Mandale el link a {datos.nombre}</p>
+      <BotonesLink nombre={datos.nombre} link={datos.link} telefono={datos.telefono} compacto={compacto} />
+    </div>
+  );
+}
+
+/** Ventanita con el link del cadete (al asignarlo desde el detalle). */
+export function ModalLinkCadete({ cadeteId, onClose }: { cadeteId: string | null; onClose: () => void }) {
+  return (
+    <Modal
+      open={!!cadeteId}
+      onClose={onClose}
+      title="Cadete asignado"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Listo
+        </Button>
+      }
+    >
+      {cadeteId && <LinkDelCadete cadeteId={cadeteId} />}
     </Modal>
   );
 }
