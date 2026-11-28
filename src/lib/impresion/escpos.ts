@@ -94,9 +94,12 @@ export class Ticket {
   }
 
   /** Línea en negativo que ocupa todo el ancho (barra negra con texto blanco). */
-  barra(s: string) {
+  barra(s: string, centrado = false) {
     this.invertido();
-    for (const l of envolver(s, this.ancho - 2)) this.texto(' ' + l + ' '.repeat(Math.max(1, this.ancho - l.length - 1))).salto();
+    for (const l of envolver(s, this.ancho - 2)) {
+      const izq = centrado ? Math.max(1, Math.floor((this.ancho - l.length) / 2)) : 1;
+      this.texto(' '.repeat(izq) + l + ' '.repeat(Math.max(1, this.ancho - l.length - izq))).salto();
+    }
     this.invertido(false);
     return this;
   }

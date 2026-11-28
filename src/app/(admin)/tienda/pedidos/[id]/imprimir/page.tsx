@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { formatPesos } from '@/lib/tienda/calculo';
 import { obtenerPedidoImprimir } from '../../actions';
 import AutoImprimir from './AutoImprimir';
+import { tieneCambios, textoPago } from '@/lib/impresion/textos';
 
 export const metadata = { title: 'Imprimir pedido', robots: { index: false } };
 
@@ -65,22 +66,22 @@ export default async function ImprimirPedido({
           <span>{hora(p.created_at)}</span>
         </div>
         <p className="text-[14px] font-bold uppercase">{p.tipo_entrega === 'delivery' ? `DELIVERY · ${p.zona_nombre ?? ''}` : 'RETIRA EN LOCAL'}</p>
-        <p className="font-semibold">{p.cliente_nombre}</p>
+        <p className={ticket ? 'font-semibold' : 'text-[14px] font-bold'}>{p.cliente_nombre}</p>
         {(ticket || p.tipo_entrega === 'delivery') && p.direccion && (
           <p>
             {p.direccion}
             {p.referencia ? ` (${p.referencia})` : ''}
           </p>
         )}
-        {ticket && <p>Tel: {p.cliente_telefono.replace(/^549/, '')}</p>}
+        <p>Tel: {p.cliente_telefono.replace(/^549/, '')}</p>
         {p.cadete_nombre && (
           <p>
             Cadete: {p.cadete_nombre}
             {p.orden_ruta ? ` · parada ${p.orden_ruta}` : ''}
           </p>
         )}
-        <div className="my-2 border-t border-dashed border-black" />
-        {!ticket && (p.items.some((it) => it.opciones.length > 0 || it.nota) || p.nota || p.campos_extra.length > 0) && (
+        <div className={ticket ? 'my-2 border-t border-dashed border-black' : 'my-2 border-t-[3px] border-black'} />
+        {!ticket && tieneCambios(p) && (
           <p className="rb-ojo mb-2 text-center text-[14px] tracking-wide">!! Pedido con cambios !!</p>
         )}
 
@@ -162,13 +163,38 @@ export default async function ImprimirPedido({
             <p className="text-center">¡Gracias por elegir Royalty! 👑</p>
           </>
         )}
-        {!ticket && p.medio_pago === 'efectivo' && !p.pagado && (
+        {!ticket && (
           <>
-            <div className="my-2 border-t border-dashed border-black" />
-            <p className="font-bold">
-              COBRAR {formatPesos(p.total)}
-              {p.paga_con ? ` · paga con ${formatPesos(p.paga_con)}` : ''}
-            </p>
+            <div className="my-2 border-t-[3px] border-black" />
+            {(p.descuento > 0 || p.promos.length > 0) && (
+              <div className="flex justify-between">
+                <span>Descuentos</span>
+                <span>-{formatPesos(p.descuento + p.promos.reduce((a, x) => a + x.descuento, 0))}</span>
+              </div>
+            )}
+            {p.tipo_entrega === 'delivery' && (
+              <div className="flex justify-between">
+                <span>Envío</span>
+                <span>{p.envio > 0 ? formatPesos(p.envio) : 'Gratis'}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-[18px] font-bold">
+              <span>TOTAL</span>
+              <span>{formatPesos(p.total)}</span>
+            </div>
+            <div className="mt-2 rounded-lg border-[3px] border-black px-2 py-1.5 text-center font-bold">
+              <p className="text-[16px] tracking-wide">{textoPago(p)}</p>
+              {p.medio_pago === 'efectivo' && !p.pagado && (
+                <>
+                  <p className="text-[14px]">COBRAR {formatPesos(p.total)}</p>
+                  {p.paga_con && (
+                    <p className="text-[12px]">
+                      Paga con {formatPesos(p.paga_con)} · vuelto {formatPesos(p.paga_con - p.total)}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </>
         )}
       </div>

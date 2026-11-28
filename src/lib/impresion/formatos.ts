@@ -4,8 +4,9 @@
 // página de prueba. Mismo contenido que la versión para imprimir desde el
 // navegador (/tienda/pedidos/[id]/imprimir).
 
-import { Ticket, unir } from './escpos';
+import { Ticket, envolver, unir } from './escpos';
 import { enviar, leerConfig } from './impresora';
+import { textoPago, tieneCambios } from './textos';
 
 export type PedidoImprimible = {
   numero: number;
@@ -58,35 +59,65 @@ function cabecera(t: Ticket, p: PedidoImprimible, tienda: string, subtitulo: str
   t.linea(p.cliente_nombre).negrita(false);
 }
 
+// Comanda: 1) cliente  2) pedido (cambios en negativo)  3) cuánto y cómo paga.
 export function comanda(p: PedidoImprimible, tienda = 'Royalty Burgers'): Uint8Array {
   const cfg = leerConfig();
   const t = new Ticket(cfg.ancho === 58 ? 32 : 48, cfg.tabla);
-  cabecera(t, p, tienda, 'COMANDA');
+
+  // 1. Cliente
+  t.alinear('centro').negrita().linea(`${tienda.toUpperCase()} · COMANDA`).negrita(false).alinear('izq');
+  t.negrita().tamano(2).texto(`#${p.numero}`).tamano(1).negrita(false);
+  const fh = fechaHora(p.created_at);
+  t.texto(' '.repeat(Math.max(1, t.ancho - `#${p.numero}`.length * 2 - fh.length)) + fh).salto();
+  t.negrita()
+    .tamano('alto')
+    .linea(p.tipo_entrega === 'delivery' ? `DELIVERY${p.zona_nombre ? ' · ' + p.zona_nombre : ''}` : 'RETIRA EN EL LOCAL')
+    .linea(p.cliente_nombre)
+    .tamano(1)
+    .negrita(false);
   if (p.tipo_entrega === 'delivery' && p.direccion) t.linea(p.direccion + (p.referencia ? ` (${p.referencia})` : ''));
+  t.linea(`Tel: ${p.cliente_telefono.replace(/^549/, '')}`);
   if (p.cadete_nombre) t.linea(`Cadete: ${p.cadete_nombre}${p.orden_ruta ? ` · parada ${p.orden_ruta}` : ''}`);
-  const cambios = p.items.some((it) => it.opciones.length > 0 || it.nota) || !!p.nota || p.campos_extra.length > 0;
-  if (cambios) {
-    t.separador();
-    t.negrita().tamano('alto').alinear('centro').barra('!! PEDIDO CON CAMBIOS !!').alinear('izq').tamano(1).negrita(false);
-  }
-  t.separador();
+
+  // 2. Pedido
+  t.separador('=');
+  if (tieneCambios(p)) t.negrita().barra('!! PEDIDO CON CAMBIOS !!', true).negrita(false);
   for (const it of p.items) {
     t.negrita().tamano('alto').linea(`${it.cantidad} x ${it.nombre}`);
     for (const o of it.opciones) t.barra(`+ ${o.cantidad > 1 ? o.cantidad + ' ' : ''}${o.nombre.toUpperCase()}`);
     if (it.nota) t.barra(`>> ${it.nota.toUpperCase()}`);
     t.tamano(1).negrita(false);
-    if (it.opciones.length || it.nota) t.salto();
   }
-  if (p.campos_extra.length) {
-    t.separador();
+  if (p.campos_extra.length || p.nota) {
     t.negrita().tamano('alto');
     for (const c of p.campos_extra) t.barra(`${c.etiqueta}: ${c.valor}`.toUpperCase());
+    if (p.nota) t.barra(`NOTA: ${p.nota.toUpperCase()}`);
     t.tamano(1).negrita(false);
   }
-  if (p.nota) {
-    t.separador();
-    t.negrita().tamano('alto').barra(`NOTA: ${p.nota.toUpperCase()}`).tamano(1).negrita(false);
+
+  // 3. Cuánto y cómo paga
+  t.separador('=');
+  if (p.descuento > 0 || p.promos.length) t.columnas2('Descuentos', '-' + pesos(p.descuento + p.promos.reduce((a, x) => a + x.descuento, 0)));
+  if (p.tipo_entrega === 'delivery') t.columnas2('Envío', p.envio > 0 ? pesos(p.envio) : 'Gratis');
+  t.negrita().tamano(2).columnas2('TOTAL', pesos(p.total)).tamano(1);
+  const w = t.ancho;
+  const caja = (s: string) => {
+    for (const l of envolver(s, w - 4)) {
+      const x = l.trim();
+      const izq = Math.floor((w - 4 - x.length) / 2);
+      t.texto('| ' + ' '.repeat(Math.max(0, izq)) + x + ' '.repeat(Math.max(0, w - 4 - x.length - izq)) + ' |').salto();
+    }
+  };
+  t.linea('+' + '-'.repeat(w - 2) + '+');
+  t.tamano('alto');
+  caja(textoPago(p));
+  t.tamano(1);
+  if (p.medio_pago === 'efectivo' && !p.pagado) {
+    caja(`COBRAR ${pesos(p.total)}`);
+    if (p.paga_con) caja(`Paga con ${pesos(p.paga_con)} · vuelto ${pesos(p.paga_con - p.total)}`);
   }
+  t.linea('+' + '-'.repeat(w - 2) + '+');
+  t.negrita(false);
   return t.cortar().bytes();
 }
 
