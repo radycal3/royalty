@@ -282,6 +282,7 @@ export default function AppCadete({ token }: { token: string }) {
   // Pedido nuevo asignado por el encargado: vibra, suena y avisa (salvo que lo
   // haya tomado él mismo recién)
   const vistosMios = useRef<Set<string> | null>(null);
+  const [asignados, setAsignados] = useState<number[]>([]);
   const ultimaAccion = useRef(0);
   useEffect(() => {
     if (!listo) return;
@@ -294,10 +295,8 @@ export default function AppCadete({ token }: { token: string }) {
     for (const id of ids) vistosMios.current.add(id);
     if (!nuevos.length || Date.now() - ultimaAccion.current < 10_000) return;
     avisoPedidoNuevo();
-    setAviso({
-      texto: nuevos.length === 1 ? `🛵 Te asignaron el pedido #${nuevos[0].numero}` : `🛵 Te asignaron ${nuevos.length} pedidos`,
-      tipo: 'ok',
-    });
+    // Queda fijo arriba hasta que lo toque: no se pierde aunque mire para otro lado
+    setAsignados((prev) => Array.from(new Set([...prev, ...nuevos.map((p) => p.numero)])));
   }, [listo]);
 
   // Los pedidos que el encargado te asignó quedan preseleccionados para salir
@@ -398,6 +397,20 @@ export default function AppCadete({ token }: { token: string }) {
       </header>
 
       <main className={`space-y-6 px-4 pt-4 ${seleccion.size > 0 ? 'pb-32' : 'pb-[max(env(safe-area-inset-bottom),24px)]'}`}>
+        {/* Pedido nuevo asignado: bien grande hasta que lo confirme */}
+        {asignados.length > 0 && (
+          <button
+            onClick={() => setAsignados([])}
+            className="w-full animate-pulse rounded-3xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] p-5 text-left text-[#15120e] shadow-[0_10px_40px_rgba(217,181,96,.35)]"
+          >
+            <p className="text-xs font-bold uppercase tracking-[0.2em]">🛵 Pedido nuevo para vos</p>
+            <p className="mt-1 font-display text-3xl leading-tight">
+              {asignados.length === 1 ? `#${asignados[0]}` : asignados.map((n) => `#${n}`).join(' · ')}
+            </p>
+            <p className="mt-2 inline-flex rounded-full bg-black/80 px-4 py-2 text-sm font-bold text-[#e8c873]">Entendido</p>
+          </button>
+        )}
+
         {/* Banner de seguimiento */}
         {enCamino && (
           <div

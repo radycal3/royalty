@@ -417,6 +417,20 @@ export async function cambiarEstadoPedido(
   // Viaje del cadete: si este pedido salió del recorrido, lo que queda se
   // reordena desde donde está el cadete (import dinámico: viajes.ts importa
   // este módulo).
+  // Deshacer un "entregado": vuelve al recorrido del cadete y se renumeran las paradas
+  if (actual === 'entregado' && p.cadete_id) {
+    try {
+      if (nuevo === 'en_camino') {
+        const { reordenarPendientes } = await import('./viajes');
+        await reordenarPendientes(admin, p.cadete_id);
+      } else {
+        await admin.from('tienda_pedidos').update({ orden_ruta: null, ruta_lote: null }).eq('id', pedidoId);
+      }
+    } catch {
+      /* el orden es una ayuda */
+    }
+  }
+
   if (actual === 'en_camino' && p.cadete_id) {
     try {
       if (nuevo !== 'entregado') await admin.from('tienda_pedidos').update({ orden_ruta: null, ruta_lote: null }).eq('id', pedidoId);
