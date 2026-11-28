@@ -9,6 +9,7 @@ import { formatPesos, linkWhatsApp, normalizarTelefono } from '@/lib/tienda/calc
 import { marcarConfirmacionWhatsapp, obtenerSeguimiento, type Seguimiento } from './actions';
 import { obtenerLinkPagoMP } from '@/app/pedir/actions';
 import { calcularRuta, distanciaM, minutos as aMinutos, rumbo as calcRumbo, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
+import { puntoEnRuta } from '@/lib/tienda/navegacion';
 import type { MarcadorMapa } from '@/components/tienda/Mapa';
 import TarjetaSellos from '@/app/pedir/TarjetaSellos';
 
@@ -137,6 +138,19 @@ function useRumbo(s: Seguimiento): number | null {
   return r;
 }
 
+/** La ruta desde `metros` en adelante (lo ya recorrido no se dibuja). */
+function recortarRuta(g: [number, number][], metros: number): [number, number][] {
+  const inicio = puntoEnRuta(g, metros);
+  if (!inicio) return g;
+  let acc = 0;
+  for (let i = 0; i < g.length - 1; i++) {
+    const d = distanciaM({ lat: g[i][0], lng: g[i][1] }, { lat: g[i + 1][0], lng: g[i + 1][1] });
+    if (acc + d >= metros) return [[inicio.lat, inicio.lng], ...g.slice(i + 1)];
+    acc += d;
+  }
+  return g;
+}
+
 function hace(iso: string, ahora: number): string {
   const seg = Math.max(0, Math.round((ahora - new Date(iso).getTime()) / 1000));
   if (seg < 10) return 'recién';
@@ -193,13 +207,28 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
   const idxActual = s.estado === 'cancelado' ? -1 : ps.findIndex((p) => p.key === s.estado);
   const tBase = titulo(s);
   const antes = s.viaje?.antes ?? 0;
+  // Moto estimada: si el GPS no se actualiza (el cadete está en otra app o con
+  // el celular guardado), avanza por la ruta a velocidad de moto desde el último
+  // punto conocido, sin pasarse de la próxima parada. Con el GPS nuevo, se corrige.
+  const edadGps = s.cadete ? (ahora - new Date(s.cadete.actualizado_at).getTime()) / 1000 : 0;
+  const estimando = s.estado === 'en_camino' && !!s.cadete && !!ruta && ruta.geometria.length > 1 && edadGps > 25;
+  let avance = 0;
+  let motoEstimada: { lat: number; lng: number; rumbo: number | null } | null = null;
+  if (estimando && ruta) {
+    const velocidad = ruta.segundos > 0 ? (ruta.metros / ruta.segundos) * 0.9 : 6; // m/s
+    const tope = (ruta.tramos[0]?.metros ?? ruta.metros) * 0.92;
+    avance = Math.min(tope, Math.max(0, edadGps - 15) * velocidad);
+    motoEstimada = puntoEnRuta(ruta.geometria, avance);
+  }
   const etaSeg =
     s.estado === 'en_camino' && ruta && calculadaAt
-      ? Math.max(60, ruta.segundos + antes * SEGUNDOS_POR_ENTREGA - (ahora - calculadaAt) / 1000)
+      ? estimando
+        ? Math.max(60, ((ruta.metros - avance) / Math.max(1, ruta.metros)) * ruta.segundos + antes * SEGUNDOS_POR_ENTREGA)
+        : Math.max(60, ruta.segundos + antes * SEGUNDOS_POR_ENTREGA - (ahora - calculadaAt) / 1000)
       : null;
   const etaMin = etaSeg != null ? aMinutos(etaSeg) : s.cadete ? s.cadete.minutos : null;
   const progreso = etaSeg != null && etaInicial ? Math.min(0.97, Math.max(0.04, 1 - etaSeg / etaInicial)) : null;
-  const kmRuta = ruta ? Math.round((ruta.metros / 1000) * 10) / 10 : s.cadete?.km_restantes ?? null;
+  const kmRuta = ruta ? Math.round((Math.max(0, ruta.metros - avance) / 1000) * 10) / 10 : s.cadete?.km_restantes ?? null;
   const textoAntes = antes > 0 ? `Antes entrega ${antes} pedido${antes === 1 ? '' : 's'}` : 'Sos la próxima entrega';
   const t =
     s.estado === 'en_camino'
@@ -248,9 +277,17 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
             : { id: 'destino', lat: s.destino.lat, lng: s.destino.lng, tipo: 'destino' as const, etiqueta: 'Tu casa' },
         ]
       : []),
-    ...(s.cadete ? [{ id: 'moto', lat: s.cadete.lat, lng: s.cadete.lng, tipo: 'moto' as const, rumbo: rumboMoto, etiqueta: s.cadete.nombre }] : []),
+    ...(s.cadete
+      ? [
+          motoEstimada
+            ? { id: 'moto', lat: motoEstimada.lat, lng: motoEstimada.lng, tipo: 'moto' as const, rumbo: motoEstimada.rumbo, etiqueta: s.cadete.nombre }
+            : { id: 'moto', lat: s.cadete.lat, lng: s.cadete.lng, tipo: 'moto' as const, rumbo: rumboMoto, etiqueta: s.cadete.nombre },
+        ]
+      : []),
   ];
-  const rutas = s.estado === 'en_camino' && ruta ? [{ id: 'ruta', puntos: ruta.geometria, punteada: ruta.aproximada }] : [];
+  // La línea arranca donde está (o se estima que está) la moto
+  const geometriaVisible = ruta && avance > 0 ? recortarRuta(ruta.geometria, avance) : ruta?.geometria ?? [];
+  const rutas = s.estado === 'en_camino' && ruta ? [{ id: 'ruta', puntos: geometriaVisible, punteada: ruta.aproximada }] : [];
 
   return (
     <div className="min-h-dvh pb-16">
@@ -359,7 +396,7 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
                   <>
                     <span className="flex items-center gap-1.5">
                       <span className="h-2 w-2 animate-pulse rounded-full bg-positive" aria-hidden />
-                      Ubicación {hace(s.cadete.actualizado_at, ahora)}
+                      {estimando ? 'En camino a tu casa' : `Ubicación ${hace(s.cadete.actualizado_at, ahora)}`}
                     </span>
                     {enViaje && <span className="font-medium text-text-secondary">{textoAntes}</span>}
                   </>

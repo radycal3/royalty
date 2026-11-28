@@ -47,6 +47,8 @@ export type Seguimiento = {
     lng: number;
     rumbo: number | null;        // grados (0 = norte), si el GPS lo informa
     actualizado_at: string;
+    /** gps = última posición real del cadete · local = todavía no mandó GPS en este viaje (sale del local) */
+    origen: 'gps' | 'local';
     km_restantes: number;        // en línea recta (respaldo si no hay ruta)
     minutos: number;             // estimación de respaldo (sin ruta por calles)
   } | null;
@@ -126,9 +128,20 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
             .map((o: any) => ({ lat: redondeo(o.lat), lng: redondeo(o.lng) }));
     viaje = { orden: miOrden, antes: previas.length, previas };
 
-    const fresca = pos && Date.now() - new Date(pos.actualizado_at).getTime() < 10 * 60 * 1000;
-    if (pos && fresca) {
-      const c = { lat: Number(pos.lat), lng: Number(pos.lng) };
+    // Punto de partida para mostrar la moto: el último GPS de ESTE viaje; si el
+    // cadete no abrió la app (o está en Google Maps desde que salió), el local a
+    // la hora en que salió. El navegador del cliente avanza la moto por la ruta
+    // a velocidad de moto hasta que llegue un GPS nuevo: nunca queda congelada.
+    const salioT = p.salio_at ? new Date(p.salio_at).getTime() : null;
+    const posT = pos ? new Date(pos.actualizado_at).getTime() : 0;
+    const gpsDelViaje = !!pos && Date.now() - posT < 90 * 60 * 1000 && (salioT == null || posT >= salioT - 3 * 60 * 1000);
+    const base = gpsDelViaje
+      ? { lat: Number(pos!.lat), lng: Number(pos!.lng), t: pos!.actualizado_at as string, origen: 'gps' as const }
+      : salioT != null && cfg?.lat != null && cfg?.lng != null
+        ? { lat: Number(cfg.lat), lng: Number(cfg.lng), t: p.salio_at as string, origen: 'local' as const }
+        : null;
+    if (base) {
+      const c = { lat: base.lat, lng: base.lng };
       // Respaldo en línea recta pasando por las paradas previas
       let km = 0;
       let desde = c;
@@ -139,8 +152,9 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
       cadete = {
         nombre: (eq?.nombre || 'Tu cadete').replace(/^Prueba\s*·\s*/, '').split(' ')[0],
         ...c,
-        rumbo: pos.rumbo != null && Number.isFinite(Number(pos.rumbo)) ? Number(pos.rumbo) : null,
-        actualizado_at: pos.actualizado_at,
+        rumbo: base.origen === 'gps' && pos!.rumbo != null && Number.isFinite(Number(pos!.rumbo)) ? Number(pos!.rumbo) : null,
+        actualizado_at: base.t,
+        origen: base.origen,
         km_restantes: Math.round(km * 10) / 10,
         // 22 km/h promedio en ciudad + 2 min por cada entrega (previas + la propia)
         minutos: Math.max(1, Math.round((km / 22) * 60 + 2 * (previas.length + 1))),

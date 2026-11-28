@@ -20,6 +20,7 @@ import {
   Check,
 } from 'lucide-react';
 import { CrownMark } from '@/components/layout/Brand';
+import Navegacion from './Navegacion';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import {
   llegueAlLocal,
@@ -257,6 +258,7 @@ export default function AppCadete({ token }: { token: string }) {
   const [confirmando, setConfirmando] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [ahora, setAhora] = useState(() => Date.now());
+  const [navegando, setNavegando] = useState(false);
   const vistosListos = useRef<Set<string>>(new Set());
 
   const cargar = useCallback(async () => {
@@ -290,6 +292,10 @@ export default function AppCadete({ token }: { token: string }) {
 
   const paradas = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'en_camino') : []), [listo]);
   const misListos = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'listo') : []), [listo]);
+  // Sin paradas pendientes, la navegación se cierra sola
+  useEffect(() => {
+    if (navegando && paradas.length === 0) setNavegando(false);
+  }, [navegando, paradas.length]);
   const origen = posicion ?? (listo && enCamino ? { lat: listo.local.lat, lng: listo.local.lng } : null);
   const { ruta, calculadaAt, etas } = useRutaRecorrido(origen, paradas);
 
@@ -445,6 +451,10 @@ export default function AppCadete({ token }: { token: string }) {
                 accion(p.id, () => marcarEntregado(token, p.id), paradas.length > 1 ? `#${p.numero} entregado ✓ · vamos con la próxima` : `#${p.numero} entregado ✓ · ¡recorrido terminado!`);
               }}
               onCancelarConfirmacion={() => setConfirmando(null)}
+              onNavegar={() => {
+                desbloquearAudio();
+                setNavegando(true);
+              }}
             />
           </section>
         )}
@@ -501,6 +511,10 @@ export default function AppCadete({ token }: { token: string }) {
             ruta={ruta}
             etaDe={etaDe}
             onRecalcular={() => accion('ruta', () => recalcularRuta(token), 'Ruta recalculada desde donde estás')}
+            onNavegar={() => {
+              desbloquearAudio();
+              setNavegando(true);
+            }}
             recalculando={ocupado === 'ruta'}
           />
         )}
@@ -678,6 +692,23 @@ export default function AppCadete({ token }: { token: string }) {
         </div>
       )}
 
+      {/* Navegación con voz dentro de la app (el cliente te sigue viendo) */}
+      {navegando && paradas.length > 0 && (
+        <Navegacion
+          parada={paradas[0]}
+          quedan={paradas.length - 1}
+          posicion={posicion}
+          gpsActivo={gps === 'activo'}
+          local={listo!.local}
+          ocupado={ocupado === paradas[0].id}
+          onEntregar={() => {
+            const p = paradas[0];
+            accion(p.id, () => marcarEntregado(token, p.id), paradas.length > 1 ? `#${p.numero} entregado ✓ · vamos con la próxima` : `#${p.numero} entregado ✓ · ¡recorrido terminado!`);
+          }}
+          onCerrar={() => setNavegando(false)}
+        />
+      )}
+
       {/* Aviso flotante */}
       {aviso && (
         <div className={`pointer-events-none fixed inset-x-0 z-30 flex justify-center px-4 ${seleccion.size > 0 ? 'bottom-28' : 'bottom-[max(env(safe-area-inset-bottom),16px)]'}`}>
@@ -743,8 +774,10 @@ function Recorrido({
   ruta,
   etaDe,
   onRecalcular,
+  onNavegar,
   recalculando,
 }: {
+  onNavegar: () => void;
   local: { lat: number; lng: number; direccion: string };
   posicion: Posicion | null;
   paradas: PedidoCadete[];
@@ -809,14 +842,15 @@ function Recorrido({
           `https://www.google.com/maps/dir/?api=1&destination=${fin.lat},${fin.lng}&travelmode=two-wheeler` +
           (medio ? `&waypoints=${encodeURIComponent(medio)}` : '');
         return (
-          <div className="px-4 pb-3">
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d9b560] px-4 py-3 text-sm font-bold text-[#15120e] active:scale-[0.98]"
+          <div className="space-y-2 px-4 pb-3">
+            <button
+              onClick={onNavegar}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#d9b560] px-4 py-3.5 text-base font-bold text-[#15120e] active:scale-[0.98]"
             >
-              <Navigation className="h-4 w-4" /> Navegar {con.length > 1 ? `las ${con.length} paradas` : 'a la parada'} en Google Maps
+              <Navigation className="h-5 w-5" /> Navegar con voz
+            </button>
+            <a href={url} target="_blank" rel="noreferrer" className="block text-center text-xs text-white/40 underline">
+              Abrir en Google Maps (ahí el cliente no te ve moverte)
             </a>
           </div>
         );
@@ -940,7 +974,9 @@ function TarjetaMia({
   onSalir,
   onEntregar,
   onCancelarConfirmacion,
+  onNavegar,
 }: {
+  onNavegar?: () => void;
   p: PedidoCadete;
   numeroParada?: number;
   eta?: number | null;
@@ -1044,9 +1080,15 @@ function TarjetaMia({
 
       {/* Acciones */}
       <div className="grid grid-cols-3 border-t border-white/[0.07]">
-        <a href={navegar} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-1 py-3 text-xs font-semibold text-white/80 active:bg-white/5">
-          <Navigation className="h-5 w-5 text-[#d9b560]" /> Navegar
-        </a>
+        {onNavegar && enCamino ? (
+          <button onClick={onNavegar} className="flex flex-col items-center gap-1 py-3 text-xs font-semibold text-white/80 active:bg-white/5">
+            <Navigation className="h-5 w-5 text-[#d9b560]" /> Navegar
+          </button>
+        ) : (
+          <a href={navegar} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-1 py-3 text-xs font-semibold text-white/80 active:bg-white/5">
+            <Navigation className="h-5 w-5 text-[#d9b560]" /> Navegar
+          </a>
+        )}
         <a href={`tel:+${tel}`} className="flex flex-col items-center gap-1 border-x border-white/[0.07] py-3 text-xs font-semibold text-white/80 active:bg-white/5">
           <Phone className="h-5 w-5 text-[#d9b560]" /> Llamar
         </a>
