@@ -65,21 +65,20 @@ const LOCAL_HTML = `<div style="width:38px;height:38px;border-radius:999px;backg
 const DESTINO_HTML = `<div style="width:34px;height:34px;border-radius:999px 999px 999px 0;transform:rotate(-45deg);background:#c2312b;border:3px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.35)"></div>`;
 const CADETE_HTML = `<div style="width:42px;height:42px;border-radius:999px;background:#c9a14a;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(201,161,74,.25),0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#15120e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></div>`;
 
-// Moto de reparto vista de costado (mira a la derecha; se espeja si va al oeste).
-const MOTO_SVG = `<svg viewBox="0 0 64 44" width="60" height="41" aria-hidden="true">
-  <ellipse cx="32" cy="41" rx="22" ry="2.6" fill="rgba(0,0,0,.22)"/>
-  <circle cx="13" cy="32" r="8" fill="#15120e"/><circle cx="13" cy="32" r="3.2" fill="#d9b560"/>
-  <circle cx="51" cy="32" r="8" fill="#15120e"/><circle cx="51" cy="32" r="3.2" fill="#d9b560"/>
-  <path d="M10 26c4-6 14-8 22-7l6 1 7-9h5l-6 10c4 1 7 4 8 8H40c-2-5-8-7-14-6l-4 7H10z" fill="#c9a14a" stroke="#15120e" stroke-width="1.6" stroke-linejoin="round"/>
-  <rect x="2" y="9" width="17" height="14" rx="3" fill="#15120e"/><path d="M6 14.5l2.4-3 2.6 2 2.6-2 2.4 3v3.5H6z" fill="#d9b560"/>
-  <path d="M44 11l4-5h4" fill="none" stroke="#15120e" stroke-width="2.4" stroke-linecap="round"/>
-  <circle cx="30" cy="9" r="5" fill="#15120e"/><path d="M27 14l-3 8h10l2-7z" fill="#15120e"/>
-</svg>`;
+// Lord Aurelius (la mascota de Royalty) en moto. La imagen mira a la derecha:
+// se espeja cuando va hacia el oeste. Animación: se balancea como si fuera
+// andando, con líneas de velocidad atrás y un brillo dorado que late.
+const MASCOTA = '/carta/lord-aurelius-moto.png';
 function motoHtml(rumbo: number | null | undefined) {
   const oeste = rumbo != null && rumbo > 180 && rumbo < 360;
-  return `<div class="rb-moto" style="position:relative;width:70px;height:58px;display:flex;align-items:center;justify-content:center">
-    <span style="position:absolute;inset:6px;border-radius:999px;background:rgba(201,161,74,.28);animation:rb-pulso 1.8s ease-out infinite"></span>
-    <span class="rb-moto-cuerpo" style="position:relative;display:block;transform:scaleX(${oeste ? -1 : 1});transition:transform .4s;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))">${MOTO_SVG}</span>
+  return `<div class="rb-moto" style="position:relative;width:84px;height:84px">
+    <span style="position:absolute;left:14px;right:14px;bottom:6px;height:10px;border-radius:999px;background:rgba(0,0,0,.28);filter:blur(3px);animation:rb-sombra .55s ease-in-out infinite alternate"></span>
+    <span style="position:absolute;inset:10px;border-radius:999px;background:radial-gradient(circle,rgba(217,181,96,.45),rgba(217,181,96,0) 70%);animation:rb-pulso 1.8s ease-out infinite"></span>
+    <span class="rb-moto-cuerpo" style="position:absolute;inset:0;display:block;transform:scaleX(${oeste ? -1 : 1});transition:transform .4s">
+      <span style="position:absolute;left:-2px;top:50px;width:22px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear infinite"></span>
+      <span style="position:absolute;left:2px;top:58px;width:16px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear .25s infinite"></span>
+      <img src="${MASCOTA}" alt="" draggable="false" style="position:absolute;inset:0;width:84px;height:84px;object-fit:contain;animation:rb-andar .55s ease-in-out infinite alternate;filter:drop-shadow(0 4px 6px rgba(0,0,0,.45)) drop-shadow(0 0 6px rgba(217,181,96,.55))"/>
+    </span>
   </div>`;
 }
 function paradaHtml(n: number, hecha: boolean, resaltar: boolean) {
@@ -97,7 +96,7 @@ function iconoDe(L: typeof Leaflet, m: MarcadorMapa) {
     case 'cadete':
       return L.divIcon({ html: CADETE_HTML, className: '', iconSize: [42, 42], iconAnchor: [21, 21] });
     case 'moto':
-      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [70, 58], iconAnchor: [35, 36] });
+      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [84, 84], iconAnchor: [42, 70] });
     case 'parada': {
       const t = m.resaltar ? 38 : 30;
       return L.divIcon({ html: paradaHtml(m.numero ?? 0, !!m.hecha, !!m.resaltar), className: '', iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
@@ -180,7 +179,11 @@ export default function Mapa({
       if (!document.getElementById('rb-mapa-css')) {
         const st = document.createElement('style');
         st.id = 'rb-mapa-css';
-        st.textContent = '@keyframes rb-pulso{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.5);opacity:0}}';
+        st.textContent = '@keyframes rb-pulso{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.5);opacity:0}}'
+          + '@keyframes rb-andar{0%{transform:translateY(0) rotate(-1.2deg)}100%{transform:translateY(-3px) rotate(1.2deg)}}'
+          + '@keyframes rb-sombra{0%{transform:scaleX(1);opacity:.9}100%{transform:scaleX(.85);opacity:.6}}'
+          + '@keyframes rb-linea{0%{transform:translateX(6px);opacity:0}30%{opacity:.9}100%{transform:translateX(-14px);opacity:0}}'
+          + '@media (prefers-reduced-motion:reduce){.rb-moto *{animation:none!important}}';
         document.head.appendChild(st);
       }
       map.on('click', (e: Leaflet.LeafletMouseEvent) => {
