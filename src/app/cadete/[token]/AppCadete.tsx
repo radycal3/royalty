@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   Banknote,
@@ -14,6 +15,9 @@ import {
   Phone,
   Radio,
   Package,
+  RefreshCw,
+  Route as RouteIcon,
+  Check,
 } from 'lucide-react';
 import { CrownMark } from '@/components/layout/Brand';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
@@ -21,13 +25,23 @@ import {
   marcarEntregado,
   obtenerEstadoCadete,
   reportarPosicion,
-  salirConPedido,
+  recalcularRuta,
+  salirConVarios,
   tomarPedido,
   type EstadoCadete,
   type PedidoCadete,
 } from './actions';
 
+import { calcularRuta, distanciaM, minutos as aMinutos, rumbo as calcRumbo, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
+import type { MarcadorMapa } from '@/components/tienda/Mapa';
+
+const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
+  ssr: false,
+  loading: () => <div className="h-72 w-full animate-pulse rounded-3xl bg-white/[0.04]" />,
+});
+
 type EstadoGps = 'inactivo' | 'buscando' | 'activo' | 'denegado' | 'no_disponible';
+type Posicion = { lat: number; lng: number; rumbo: number | null };
 
 const INTERVALO_ENVIO_MS = 8000;
 
@@ -36,6 +50,8 @@ const INTERVALO_ENVIO_MS = 8000;
 function useSeguimiento(token: string, activo: boolean) {
   const [gps, setGps] = useState<EstadoGps>('inactivo');
   const [precision, setPrecision] = useState<number | null>(null);
+  const [posicion, setPosicion] = useState<Posicion | null>(null);
+  const ultimaPos = useRef<Posicion | null>(null);
   const ultimoEnvio = useRef(0);
   const pendiente = useRef<GeolocationPosition | null>(null);
   const wakeLock = useRef<any>(null);
@@ -68,6 +84,17 @@ function useSeguimiento(token: string, activo: boolean) {
       (pos) => {
         setGps('activo');
         setPrecision(Math.round(pos.coords.accuracy));
+        // Rumbo: el del GPS si se está moviendo; si no, el de las dos últimas posiciones
+        const c = pos.coords;
+        const actual = { lat: c.latitude, lng: c.longitude };
+        const previa = ultimaPos.current;
+        let r: number | null = previa?.rumbo ?? null;
+        if (c.heading != null && Number.isFinite(c.heading) && (c.speed ?? 0) > 1) r = c.heading;
+        else if (previa && distanciaM(previa, actual) > 10) r = calcRumbo(previa, actual);
+        if (!previa || distanciaM(previa, actual) > 5 || r !== previa.rumbo) {
+          ultimaPos.current = { ...actual, rumbo: r };
+          setPosicion(ultimaPos.current);
+        }
         pendiente.current = pos;
         if (Date.now() - ultimoEnvio.current >= INTERVALO_ENVIO_MS) enviar(pos);
       },
@@ -111,7 +138,58 @@ function useSeguimiento(token: string, activo: boolean) {
     };
   }, [activo]);
 
-  return { gps, precision };
+  return { gps, precision, posicion };
+}
+
+// ─── Ruta del recorrido (desde la moto por todas las paradas pendientes) ──
+// Se recalcula por calles solo si cambian las paradas o la moto avanzó más
+// de 120 m (y pasaron 20 s). Así no se abusa del ruteador público.
+
+function useRutaRecorrido(origen: { lat: number; lng: number } | null, paradas: PedidoCadete[]) {
+  const [ruta, setRuta] = useState<Ruta | null>(null);
+  const [calculadaAt, setCalculadaAt] = useState(0);
+  const ultimo = useRef<{ lat: number; lng: number; firma: string; t: number } | null>(null);
+  const pedido = useRef(0);
+  const conUbicacion = paradas.filter((p) => p.lat != null && p.lng != null);
+  const firma = conUbicacion.map((p) => `${p.id}@${p.lat},${p.lng}`).join('|');
+
+  useEffect(() => {
+    if (!origen || conUbicacion.length === 0) {
+      setRuta(null);
+      ultimo.current = null;
+      return;
+    }
+    const ahora = Date.now();
+    const u = ultimo.current;
+    const cambio = !u || u.firma !== firma;
+    const avanzo = !!u && distanciaM(u, origen) > 120 && ahora - u.t >= 20_000;
+    if (!cambio && !avanzo) return;
+    ultimo.current = { ...origen, firma, t: ahora };
+    const id = ++pedido.current;
+    calcularRuta([origen, ...conUbicacion.map((p) => ({ lat: p.lat as number, lng: p.lng as number }))])
+      .then((r) => {
+        if (id !== pedido.current) return;
+        setRuta(r);
+        setCalculadaAt(Date.now());
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origen?.lat, origen?.lng, firma]);
+
+  // ETA acumulada por parada: tramos + tiempo de cada entrega anterior
+  const etas = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!ruta) return m;
+    let acc = 0;
+    conUbicacion.forEach((p, i) => {
+      acc += (ruta.tramos[i]?.segundos ?? 0) + (i > 0 ? SEGUNDOS_POR_ENTREGA : 0);
+      m.set(p.id, acc);
+    });
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ruta, firma]);
+
+  return { ruta, calculadaAt, etas };
 }
 
 // ─── App ─────────────────────────────────────────────────────────────────
@@ -121,6 +199,9 @@ export default function AppCadete({ token }: { token: string }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; tipo: 'ok' | 'error' } | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  const [ahora, setAhora] = useState(() => Date.now());
+  const vistosListos = useRef<Set<string>>(new Set());
 
   const cargar = useCallback(async () => {
     try {
@@ -149,7 +230,52 @@ export default function AppCadete({ token }: { token: string }) {
 
   const listo = estado && estado.ok ? estado : null;
   const enCamino = !!listo?.mios.some((p) => p.estado === 'en_camino');
-  const { gps, precision } = useSeguimiento(token, enCamino);
+  const { gps, precision, posicion } = useSeguimiento(token, enCamino);
+
+  const paradas = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'en_camino') : []), [listo]);
+  const misListos = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'listo') : []), [listo]);
+  const origen = posicion ?? (listo && enCamino ? { lat: listo.local.lat, lng: listo.local.lng } : null);
+  const { ruta, calculadaAt, etas } = useRutaRecorrido(origen, paradas);
+
+  // Los pedidos que el encargado te asignó quedan preseleccionados para salir
+  useEffect(() => {
+    const nuevos = misListos.filter((p) => !vistosListos.current.has(p.id));
+    if (nuevos.length === 0) return;
+    for (const p of nuevos) vistosListos.current.add(p.id);
+    setSeleccion((prev) => new Set([...prev, ...nuevos.map((p) => p.id)]));
+  }, [misListos]);
+
+  // Limpiar de la selección lo que ya no está disponible
+  useEffect(() => {
+    if (!listo) return;
+    const validos = new Set([...misListos.map((p) => p.id), ...listo.disponibles.map((p) => p.id)]);
+    setSeleccion((prev) => {
+      const n = new Set([...prev].filter((id) => validos.has(id)));
+      return n.size === prev.size ? prev : n;
+    });
+  }, [listo, misListos]);
+
+  useEffect(() => {
+    if (!enCamino) return;
+    const iv = setInterval(() => setAhora(Date.now()), 15_000);
+    return () => clearInterval(iv);
+  }, [enCamino]);
+
+  // Segundos restantes hasta cada parada, descontando lo que pasó desde el cálculo
+  const etaDe = (id: string) => {
+    const e = etas.get(id);
+    if (e == null || !calculadaAt) return null;
+    return Math.max(60, e - (ahora - calculadaAt) / 1000);
+  };
+
+  function alternar(id: string) {
+    setSeleccion((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
 
   async function accion(id: string, fn: () => Promise<{ ok: boolean; mensaje?: string }>, exito: string) {
     setOcupado(id);
@@ -188,7 +314,7 @@ export default function AppCadete({ token }: { token: string }) {
     );
   }
 
-  const { cadete, mios, disponibles, noche } = estado;
+  const { cadete, disponibles, noche } = estado;
 
   return (
     <Pantalla>
@@ -206,7 +332,7 @@ export default function AppCadete({ token }: { token: string }) {
         </div>
       </header>
 
-      <main className="space-y-6 px-4 pb-[max(env(safe-area-inset-bottom),24px)] pt-4">
+      <main className={`space-y-6 px-4 pt-4 ${seleccion.size > 0 ? 'pb-32' : 'pb-[max(env(safe-area-inset-bottom),24px)]'}`}>
         {/* Banner de seguimiento */}
         {enCamino && (
           <div
@@ -240,63 +366,95 @@ export default function AppCadete({ token }: { token: string }) {
           </div>
         )}
 
-        {/* Mis pedidos */}
-        <section>
-          <h2 className="mb-3 flex items-center justify-between text-xs font-semibold uppercase tracking-[0.2em] text-white/40">
-            <span>Mis pedidos</span>
-            <span className="tabular-nums">{mios.length}</span>
-          </h2>
-          {mios.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-white/50">
-              No tenés pedidos asignados. Cuando haya uno listo, aparece abajo para que lo tomes.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {mios.map((p) => (
-                <TarjetaMia
-                  key={p.id}
-                  p={p}
-                  ocupado={ocupado === p.id}
-                  confirmando={confirmando === p.id}
-                  onSalir={() => accion(p.id, () => salirConPedido(token, p.id), `Saliste con el #${p.numero}. ¡Buen viaje!`)}
-                  onEntregar={() => {
-                    if (confirmando !== p.id) {
-                      setConfirmando(p.id);
-                      return;
-                    }
-                    accion(p.id, () => marcarEntregado(token, p.id), `#${p.numero} entregado ✓`);
-                  }}
-                  onCancelarConfirmacion={() => setConfirmando(null)}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+        {/* Mi recorrido */}
+        {paradas.length > 0 && (
+          <Recorrido
+            local={listo!.local}
+            posicion={posicion}
+            paradas={paradas}
+            ruta={ruta}
+            etaDe={etaDe}
+            onRecalcular={() => accion('ruta', () => recalcularRuta(token), 'Ruta recalculada desde donde estás')}
+            recalculando={ocupado === 'ruta'}
+          />
+        )}
 
-        {/* Disponibles */}
-        {disponibles.length > 0 && (
+        {/* Próxima parada */}
+        {paradas.length > 0 && (
+          <section>
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-white/40">Próxima parada</h2>
+            <TarjetaMia
+              p={paradas[0]}
+              numeroParada={1}
+              eta={etaDe(paradas[0].id)}
+              ocupado={ocupado === paradas[0].id}
+              confirmando={confirmando === paradas[0].id}
+              onSalir={() => undefined}
+              onEntregar={() => {
+                const p = paradas[0];
+                if (confirmando !== p.id) {
+                  setConfirmando(p.id);
+                  return;
+                }
+                accion(p.id, () => marcarEntregado(token, p.id), paradas.length > 1 ? `#${p.numero} entregado ✓ · vamos con la próxima` : `#${p.numero} entregado ✓ · ¡recorrido terminado!`);
+              }}
+              onCancelarConfirmacion={() => setConfirmando(null)}
+            />
+          </section>
+        )}
+
+        {/* Resto del recorrido */}
+        {paradas.length > 1 && (
           <section>
             <h2 className="mb-3 flex items-center justify-between text-xs font-semibold uppercase tracking-[0.2em] text-white/40">
-              <span>Listos para salir</span>
-              <span className="tabular-nums">{disponibles.length}</span>
+              <span>Después</span>
+              <span className="tabular-nums">{paradas.length - 1}</span>
             </h2>
+            <ol className="space-y-2">
+              {paradas.slice(1).map((p, i) => (
+                <ParadaCompacta key={p.id} p={p} numero={i + 2} eta={etaDe(p.id)} />
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {/* Sin pedidos */}
+        {listo!.mios.length === 0 && listo!.disponibles.length === 0 && (
+          <div className="rounded-3xl border border-dashed border-white/10 px-5 py-10 text-center">
+            <Bike className="mx-auto h-8 w-8 text-white/25" />
+            <p className="mt-3 text-sm text-white/55">No tenés pedidos. Cuando haya uno listo para salir, aparece acá.</p>
+          </div>
+        )}
+
+        {/* Para salir: los tuyos listos + los libres */}
+        {(misListos.length > 0 || disponibles.length > 0) && (
+          <section>
+            <h2 className="mb-1 flex items-center justify-between text-xs font-semibold uppercase tracking-[0.2em] text-white/40">
+              <span>Listos para salir</span>
+              <span className="tabular-nums">{misListos.length + disponibles.length}</span>
+            </h2>
+            <p className="mb-3 text-xs text-white/40">
+              Tocá los que llevás y salí con todos juntos: la app arma la ruta más corta.
+            </p>
             <div className="space-y-2.5">
+              {misListos.map((p) => (
+                <FilaParaSalir
+                  key={p.id}
+                  p={p}
+                  mio
+                  marcado={seleccion.has(p.id)}
+                  onAlternar={() => alternar(p.id)}
+                />
+              ))}
               {disponibles.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-white">
-                      #{p.numero} <span className="font-normal text-white/50">· {p.zona_nombre}</span>
-                    </p>
-                    <p className="truncate text-sm text-white/60">{p.direccion}</p>
-                  </div>
-                  <button
-                    onClick={() => accion(p.id, () => tomarPedido(token, p.id), `Tomaste el #${p.numero}`)}
-                    disabled={ocupado === p.id}
-                    className="shrink-0 rounded-xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] px-4 py-3 text-sm font-bold text-[#15120e] active:scale-95 disabled:opacity-50"
-                  >
-                    {ocupado === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Lo llevo yo'}
-                  </button>
-                </div>
+                <FilaParaSalir
+                  key={p.id}
+                  p={p}
+                  marcado={seleccion.has(p.id)}
+                  onAlternar={() => alternar(p.id)}
+                  ocupado={ocupado === p.id}
+                  onTomar={() => accion(p.id, () => tomarPedido(token, p.id), `Tomaste el #${p.numero}`)}
+                />
               ))}
             </div>
           </section>
@@ -349,9 +507,28 @@ export default function AppCadete({ token }: { token: string }) {
         </section>
       </main>
 
+      {/* Salir con los elegidos */}
+      {seleccion.size > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/[0.06] bg-[#0d0b09]/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur-md">
+          <button
+            onClick={() => {
+              const ids = [...seleccion];
+              accion('salir', () => salirConVarios(token, ids), ids.length > 1 ? `Saliste con ${ids.length} pedidos. Ruta armada 🛵` : '¡Buen viaje! 🛵').then(() =>
+                setSeleccion(new Set())
+              );
+            }}
+            disabled={ocupado === 'salir'}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] py-4 text-base font-bold text-[#15120e] shadow-[0_-8px_30px_rgba(0,0,0,.5)] active:scale-[0.98] disabled:opacity-50"
+          >
+            {ocupado === 'salir' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Bike className="h-5 w-5" />}
+            {enCamino ? `Sumar ${seleccion.size} al recorrido` : `Salir con ${seleccion.size} pedido${seleccion.size === 1 ? '' : 's'}`}
+          </button>
+        </div>
+      )}
+
       {/* Aviso flotante */}
       {aviso && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[max(env(safe-area-inset-bottom),16px)] z-30 flex justify-center px-4">
+        <div className={`pointer-events-none fixed inset-x-0 z-30 flex justify-center px-4 ${seleccion.size > 0 ? 'bottom-28' : 'bottom-[max(env(safe-area-inset-bottom),16px)]'}`}>
           <div
             role="status"
             className={`animate-toast-in rounded-2xl px-4 py-3 text-sm font-semibold shadow-2xl ring-1 ${
@@ -405,8 +582,184 @@ function Dato({ label, valor, icono, nota }: { label: string; valor: string; ico
   );
 }
 
+// ─── Recorrido: mapa con la ruta, la moto y las paradas ──────────────────
+
+function Recorrido({
+  local,
+  posicion,
+  paradas,
+  ruta,
+  etaDe,
+  onRecalcular,
+  recalculando,
+}: {
+  local: { lat: number; lng: number; direccion: string };
+  posicion: Posicion | null;
+  paradas: PedidoCadete[];
+  ruta: Ruta | null;
+  etaDe: (id: string) => number | null;
+  onRecalcular: () => void;
+  recalculando: boolean;
+}) {
+  const ultima = paradas[paradas.length - 1];
+  const etaTotal = ultima ? etaDe(ultima.id) : null;
+  const marcadores: MarcadorMapa[] = [
+    { id: 'local', lat: local.lat, lng: local.lng, tipo: 'local', etiqueta: 'Royalty' },
+    ...paradas
+      .filter((p) => p.lat != null && p.lng != null)
+      .map((p, i) => ({
+        id: `parada-${p.id}`,
+        lat: p.lat as number,
+        lng: p.lng as number,
+        tipo: 'parada' as const,
+        numero: i + 1,
+        resaltar: i === 0,
+        etiqueta: `${i + 1}. ${p.cliente_nombre.split(' ')[0]} · ${p.direccion ?? ''}`,
+      })),
+    ...(posicion ? [{ id: 'moto', lat: posicion.lat, lng: posicion.lng, tipo: 'moto' as const, rumbo: posicion.rumbo, etiqueta: 'Vos' }] : []),
+  ];
+  const sinUbicacion = paradas.filter((p) => p.lat == null || p.lng == null).length;
+
+  return (
+    <section className="overflow-hidden rounded-3xl border border-white/[0.08] bg-white/[0.03]">
+      <div className="flex items-center justify-between px-4 pb-3 pt-4">
+        <div>
+          <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d9b560]/80">
+            <RouteIcon className="h-3.5 w-3.5" /> Mi recorrido
+          </p>
+          <p className="mt-0.5 text-lg font-semibold text-white">
+            {paradas.length} parada{paradas.length === 1 ? '' : 's'}
+            {ruta && (
+              <span className="font-normal text-white/55">
+                {' '}
+                · {(ruta.metros / 1000).toFixed(1).replace('.', ',')} km
+                {etaTotal != null && ` · ~${aMinutos(etaTotal)} min`}
+              </span>
+            )}
+          </p>
+        </div>
+        <button
+          onClick={onRecalcular}
+          disabled={recalculando}
+          className="flex items-center gap-1.5 rounded-xl bg-white/[0.07] px-3 py-2 text-xs font-semibold text-white/80 active:scale-95 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${recalculando ? 'animate-spin' : ''}`} /> Recalcular
+        </button>
+      </div>
+      <div className="px-2 pb-2">
+        <Mapa
+          centro={posicion ?? local}
+          zoom={14}
+          encuadrar
+          marcadores={marcadores}
+          rutas={ruta ? [{ id: 'recorrido', puntos: ruta.geometria, punteada: ruta.aproximada }] : []}
+          seguir={posicion ? 'moto' : undefined}
+          className="h-72 w-full"
+        />
+      </div>
+      {(ruta?.aproximada || sinUbicacion > 0 || !posicion) && (
+        <p className="px-4 pb-3 text-xs text-white/45">
+          {!posicion
+            ? 'Esperando tu GPS: la ruta sale desde el local hasta que te ubique.'
+            : ruta?.aproximada
+              ? 'Ruta aproximada (sin conexión con el ruteador). Usá Navegar para ir por calles.'
+              : `${sinUbicacion} pedido${sinUbicacion === 1 ? '' : 's'} sin ubicación en el mapa: va${sinUbicacion === 1 ? '' : 'n'} al final.`}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ParadaCompacta({ p, numero, eta }: { p: PedidoCadete; numero: number; eta: number | null }) {
+  const navegar =
+    p.lat != null && p.lng != null
+      ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`
+      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent((p.direccion || '') + ', Rosario')}`;
+  return (
+    <li className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#d9b560] bg-[#15120e] text-sm font-bold text-white">
+        {numero}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-white">
+          #{p.numero} · {p.cliente_nombre}
+        </p>
+        <p className="truncate text-xs text-white/55">{p.direccion}</p>
+        <p className="mt-0.5 text-xs text-white/40">
+          {p.pagado ? 'Pagado' : p.medio_pago === 'efectivo' ? `Cobrar ${formatPesos(p.total)}` : 'Transferencia'}
+          {p.paga_con && !p.pagado ? ` · vuelto ${formatPesos(p.paga_con - p.total)}` : ''}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        {eta != null && <span className="text-sm font-bold tabular-nums text-[#e8c873]">~{aMinutos(eta)} min</span>}
+        <a href={navegar} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-white/[0.07] p-2 text-[#d9b560] active:scale-95" aria-label={`Navegar a la parada ${numero}`}>
+          <Navigation className="h-4 w-4" />
+        </a>
+      </div>
+    </li>
+  );
+}
+
+function FilaParaSalir({
+  p,
+  mio,
+  marcado,
+  onAlternar,
+  ocupado,
+  onTomar,
+}: {
+  p: PedidoCadete;
+  mio?: boolean;
+  marcado: boolean;
+  onAlternar: () => void;
+  ocupado?: boolean;
+  onTomar?: () => void;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-3 rounded-2xl border p-3.5 transition-colors ${
+        marcado ? 'border-[#d9b560]/60 bg-[#d9b560]/[0.09]' : 'border-white/[0.08] bg-white/[0.03]'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onAlternar}
+        role="checkbox"
+        aria-checked={marcado}
+        aria-label={`Llevar el pedido #${p.numero}`}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 transition-colors ${
+          marcado ? 'border-[#d9b560] bg-[#d9b560] text-[#15120e]' : 'border-white/25 text-transparent'
+        }`}
+      >
+        <Check className="h-4 w-4" strokeWidth={3} />
+      </button>
+      <button type="button" onClick={onAlternar} className="min-w-0 flex-1 text-left">
+        <p className="font-semibold text-white">
+          #{p.numero} <span className="font-normal text-white/50">· {p.zona_nombre}</span>
+          {mio && <span className="ml-2 rounded-full bg-[#6fdc8c]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[#6fdc8c]">tuyo</span>}
+        </p>
+        <p className="truncate text-sm text-white/60">{p.direccion}</p>
+        <p className="text-xs text-white/40">
+          {p.unidades} producto{p.unidades === 1 ? '' : 's'} · {p.pagado ? 'pagado' : p.medio_pago === 'efectivo' ? `cobrar ${formatPesos(p.total)}` : 'transferencia'}
+        </p>
+      </button>
+      {!mio && onTomar && (
+        <button
+          onClick={onTomar}
+          disabled={ocupado}
+          className="shrink-0 rounded-xl border border-[#d9b560]/40 px-3 py-2.5 text-xs font-bold text-[#e8c873] active:scale-95 disabled:opacity-50"
+        >
+          {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Lo llevo yo'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function TarjetaMia({
   p,
+  numeroParada,
+  eta,
   ocupado,
   confirmando,
   onSalir,
@@ -414,6 +767,8 @@ function TarjetaMia({
   onCancelarConfirmacion,
 }: {
   p: PedidoCadete;
+  numeroParada?: number;
+  eta?: number | null;
   ocupado: boolean;
   confirmando: boolean;
   onSalir: () => void;
@@ -436,14 +791,28 @@ function TarjetaMia({
     >
       <div className="p-4">
         <div className="flex items-center justify-between">
-          <span className="text-xl font-bold text-white">#{p.numero}</span>
-          <span
-            className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider ${
-              enCamino ? 'bg-[#d9b560] text-[#15120e]' : 'bg-[#6fdc8c]/15 text-[#6fdc8c]'
-            }`}
-          >
-            {enCamino ? 'En camino' : 'Listo para salir'}
+          <span className="flex items-center gap-2.5">
+            {numeroParada != null && (
+              <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#c2312b] text-base font-bold text-white shadow-lg">
+                {numeroParada}
+              </span>
+            )}
+            <span className="text-xl font-bold text-white">#{p.numero}</span>
           </span>
+          {enCamino && eta != null ? (
+            <span className="text-right leading-tight">
+              <span className="block text-2xl font-bold tabular-nums text-[#e8c873]">~{aMinutos(eta)} min</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/40">llegás</span>
+            </span>
+          ) : (
+            <span
+              className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider ${
+                enCamino ? 'bg-[#d9b560] text-[#15120e]' : 'bg-[#6fdc8c]/15 text-[#6fdc8c]'
+              }`}
+            >
+              {enCamino ? 'En camino' : 'Listo para salir'}
+            </span>
+          )}
         </div>
         <p className="mt-2 text-base font-semibold text-white">{p.cliente_nombre}</p>
         <p className="mt-1 flex items-start gap-1.5 text-[15px] text-white/85">

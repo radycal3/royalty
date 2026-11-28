@@ -365,6 +365,19 @@ export async function cambiarEstadoPedido(
     if (!errRep) await admin.from('tienda_pedidos').update({ stock_descontado: [] }).eq('id', pedidoId);
   }
 
+  // Viaje del cadete: si este pedido salió del recorrido, lo que queda se
+  // reordena desde donde está el cadete (import dinámico: viajes.ts importa
+  // este módulo).
+  if (actual === 'en_camino' && p.cadete_id) {
+    try {
+      if (nuevo !== 'entregado') await admin.from('tienda_pedidos').update({ orden_ruta: null, ruta_lote: null }).eq('id', pedidoId);
+      const { reordenarPendientes } = await import('./viajes');
+      await reordenarPendientes(admin, p.cadete_id);
+    } catch {
+      /* el orden es una ayuda: si falla no frena el cambio de estado */
+    }
+  }
+
   // Efectos en el sistema de costos
   try {
     if (nuevo === 'entregado') await volcarAlSistema(admin, pedidoId);

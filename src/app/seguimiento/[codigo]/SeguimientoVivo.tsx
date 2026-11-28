@@ -8,6 +8,8 @@ import { CrownMark } from '@/components/layout/Brand';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { obtenerSeguimiento, type Seguimiento } from './actions';
 import { obtenerLinkPagoMP } from '@/app/pedir/actions';
+import { calcularRuta, distanciaM, minutos as aMinutos, rumbo as calcRumbo, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
+import type { MarcadorMapa } from '@/components/tienda/Mapa';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
@@ -62,6 +64,86 @@ function titulo(s: Seguimiento): { grande: string; chico: string } {
   }
 }
 
+// ─── Ruta en vivo (moto → paradas previas → tu casa) ─────────────────────
+// Se recalcula por calles solo cuando cambian las paradas o la moto avanzó
+// más de 120 m (y pasaron 20 s desde la última). Entre recálculos, la demora
+// baja sola con el reloj.
+
+const RECALCULO_MS = 20_000;
+const RECALCULO_M = 120;
+
+function useRutaCliente(s: Seguimiento) {
+  const [ruta, setRuta] = useState<Ruta | null>(null);
+  const [calculadaAt, setCalculadaAt] = useState(0);
+  const ultimo = useRef<{ lat: number; lng: number; firma: string; t: number } | null>(null);
+  const pedido = useRef(0);
+  const etaInicial = useRef<number | null>(null);
+
+  const activo = s.estado === 'en_camino' && !!s.cadete && !!s.destino;
+  const firma = `${s.viaje?.previas.map((p) => `${p.lat},${p.lng}`).join('|') ?? ''}>${s.destino?.lat},${s.destino?.lng}`;
+  const lat = s.cadete?.lat;
+  const lng = s.cadete?.lng;
+
+  useEffect(() => {
+    if (!activo || lat == null || lng == null || !s.destino) {
+      if (!activo) {
+        setRuta(null);
+        etaInicial.current = null;
+        ultimo.current = null;
+      }
+      return;
+    }
+    const ahora = Date.now();
+    const u = ultimo.current;
+    const cambioParadas = !u || u.firma !== firma;
+    const avanzo = !!u && distanciaM(u, { lat, lng }) > RECALCULO_M && ahora - u.t >= RECALCULO_MS;
+    if (!cambioParadas && !avanzo) return;
+    ultimo.current = { lat, lng, firma, t: ahora };
+    const id = ++pedido.current;
+    calcularRuta([{ lat, lng }, ...(s.viaje?.previas ?? []), s.destino])
+      .then((r) => {
+        if (id !== pedido.current) return; // llegó una más nueva
+        setRuta(r);
+        setCalculadaAt(Date.now());
+        const total = r.segundos + (s.viaje?.antes ?? 0) * SEGUNDOS_POR_ENTREGA;
+        if (etaInicial.current == null || total > etaInicial.current) etaInicial.current = total;
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activo, lat, lng, firma]);
+
+  return { ruta, calculadaAt, etaInicial: etaInicial.current };
+}
+
+/** Rumbo de la moto: el del GPS o, si no viene, el de las dos últimas posiciones. */
+function useRumbo(s: Seguimiento): number | null {
+  const prev = useRef<{ lat: number; lng: number } | null>(null);
+  const [r, setR] = useState<number | null>(null);
+  const c = s.cadete;
+  useEffect(() => {
+    if (!c) {
+      prev.current = null;
+      return;
+    }
+    if (c.rumbo != null) {
+      setR(c.rumbo);
+    } else if (prev.current && distanciaM(prev.current, c) > 15) {
+      setR(calcRumbo(prev.current, c));
+    }
+    if (!prev.current || distanciaM(prev.current, c) > 15) prev.current = { lat: c.lat, lng: c.lng };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c?.lat, c?.lng, c?.rumbo]);
+  return r;
+}
+
+function hace(iso: string, ahora: number): string {
+  const seg = Math.max(0, Math.round((ahora - new Date(iso).getTime()) / 1000));
+  if (seg < 10) return 'recién';
+  if (seg < 60) return `hace ${seg} s`;
+  const m = Math.round(seg / 60);
+  return `hace ${m} min`;
+}
+
 export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; inicial: Seguimiento }) {
   const [s, setS] = useState(inicial);
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -69,6 +151,16 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
   const [errorPago, setErrorPago] = useState<string | null>(null);
   const activo = s.estado !== 'entregado' && s.estado !== 'cancelado';
   const enCurso = useRef(false);
+  const { ruta, calculadaAt, etaInicial } = useRutaCliente(s);
+  const rumboMoto = useRumbo(s);
+  const [ahora, setAhora] = useState(() => Date.now());
+
+  // Reloj de 1 s mientras está en camino (demora y "hace X s")
+  useEffect(() => {
+    if (s.estado !== 'en_camino') return;
+    const iv = setInterval(() => setAhora(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, [s.estado]);
 
   // Polling cada 5 s mientras el pedido está activo y la pestaña visible
   useEffect(() => {
@@ -97,7 +189,28 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
 
   const ps = pasos(s);
   const idxActual = s.estado === 'cancelado' ? -1 : ps.findIndex((p) => p.key === s.estado);
-  const t = titulo(s);
+  const tBase = titulo(s);
+  const antes = s.viaje?.antes ?? 0;
+  const etaSeg =
+    s.estado === 'en_camino' && ruta && calculadaAt
+      ? Math.max(60, ruta.segundos + antes * SEGUNDOS_POR_ENTREGA - (ahora - calculadaAt) / 1000)
+      : null;
+  const etaMin = etaSeg != null ? aMinutos(etaSeg) : s.cadete ? s.cadete.minutos : null;
+  const progreso = etaSeg != null && etaInicial ? Math.min(0.97, Math.max(0.04, 1 - etaSeg / etaInicial)) : null;
+  const kmRuta = ruta ? Math.round((ruta.metros / 1000) * 10) / 10 : s.cadete?.km_restantes ?? null;
+  const textoAntes = antes > 0 ? `Antes entrega ${antes} pedido${antes === 1 ? '' : 's'}` : 'Sos la próxima entrega';
+  const t =
+    s.estado === 'en_camino'
+      ? s.cadete
+        ? {
+            grande: etaMin != null && etaMin <= 1 ? `¡${s.cadete.nombre} está llegando!` : `${s.cadete.nombre} viene en camino`,
+            chico: `${textoAntes}${kmRuta != null ? ` · a ${kmRuta.toString().replace('.', ',')} km` : ''}`,
+          }
+        : {
+            grande: 'Tu pedido está en camino',
+            chico: `Ya salió del local. Llega aproximadamente a las ${hora(s.estimado_at)}.`,
+          }
+      : tBase;
 
   async function copiar(texto: string, cual: string) {
     try {
@@ -121,11 +234,21 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
   }
 
   const mostrarMapa = s.tipo_entrega === 'delivery' && s.destino && s.estado !== 'cancelado' && s.estado !== 'entregado';
-  const marcadores = [
-    { id: 'local', lat: s.local.lat, lng: s.local.lng, tipo: 'local' as const, etiqueta: s.local.nombre },
-    ...(s.destino ? [{ id: 'destino', lat: s.destino.lat, lng: s.destino.lng, tipo: 'destino' as const, etiqueta: 'Tu casa' }] : []),
-    ...(s.cadete ? [{ id: 'cadete', lat: s.cadete.lat, lng: s.cadete.lng, tipo: 'cadete' as const, etiqueta: s.cadete.nombre }] : []),
+  const enViaje = s.estado === 'en_camino' && !!s.viaje && s.viaje.orden != null;
+  const marcadores: MarcadorMapa[] = [
+    { id: 'local', lat: s.local.lat, lng: s.local.lng, tipo: 'local', etiqueta: s.local.nombre },
+    // Paradas previas del cadete: solo un número, sin datos de otros clientes
+    ...(enViaje ? s.viaje!.previas.map((p, i) => ({ id: `previa-${i}`, lat: p.lat, lng: p.lng, tipo: 'parada' as const, numero: i + 1 })) : []),
+    ...(s.destino
+      ? [
+          enViaje
+            ? { id: 'destino', lat: s.destino.lat, lng: s.destino.lng, tipo: 'parada' as const, numero: antes + 1, resaltar: true, etiqueta: 'Tu casa' }
+            : { id: 'destino', lat: s.destino.lat, lng: s.destino.lng, tipo: 'destino' as const, etiqueta: 'Tu casa' },
+        ]
+      : []),
+    ...(s.cadete ? [{ id: 'moto', lat: s.cadete.lat, lng: s.cadete.lng, tipo: 'moto' as const, rumbo: rumboMoto, etiqueta: s.cadete.nombre }] : []),
   ];
+  const rutas = s.estado === 'en_camino' && ruta ? [{ id: 'ruta', puntos: ruta.geometria, punteada: ruta.aproximada }] : [];
 
   return (
     <div className="min-h-dvh bg-surface-alt pb-16">
@@ -142,11 +265,19 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
           </div>
 
           <div className="mt-8" aria-live="polite">
-            {s.estado === 'en_camino' && s.cadete ? (
-              <p className="font-display text-6xl leading-none text-gold-light">
-                {s.cadete.minutos}
-                <span className="ml-2 text-2xl text-white/70">min</span>
-              </p>
+            {s.estado === 'en_camino' && s.cadete && etaMin != null ? (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold/80">Llega en</p>
+                <p className="mt-1 font-display text-6xl leading-none text-gold-light tabular-nums">
+                  ~{etaMin}
+                  <span className="ml-2 text-2xl text-white/70">min</span>
+                </p>
+                {progreso != null && (
+                  <div className="mt-4 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={Math.round(progreso * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance del envío">
+                    <div className="h-full rounded-full bg-gradient-to-r from-gold to-gold-light transition-[width] duration-1000 ease-out" style={{ width: `${progreso * 100}%` }} />
+                  </div>
+                )}
+              </div>
             ) : s.estado === 'cancelado' ? (
               <XCircle className="h-12 w-12 text-negative-bg" />
             ) : s.estado === 'entregado' ? (
@@ -198,14 +329,32 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
         {/* ── Mapa en vivo ───────────────────────────────────────────── */}
         {mostrarMapa && (
           <section className="overflow-hidden rounded-3xl bg-surface p-2 shadow-[var(--shadow-card)]">
-            <Mapa centro={s.destino ?? s.local} zoom={14} encuadrar marcadores={marcadores} className="h-72 w-full" />
-            <p className="px-3 py-2.5 text-xs text-text-muted">
-              {s.estado === 'en_camino'
-                ? s.cadete
-                  ? `Ubicación actualizada a las ${hora(s.cadete.actualizado_at)}`
-                  : 'Estamos esperando la ubicación del cadete.'
-                : `Cuando el pedido salga vas a ver al cadete moverse en el mapa.`}
-            </p>
+            <Mapa
+              centro={s.destino ?? s.local}
+              zoom={14}
+              encuadrar
+              marcadores={marcadores}
+              rutas={rutas}
+              seguir={s.cadete ? 'moto' : undefined}
+              className={`${s.estado === 'en_camino' ? 'h-80' : 'h-72'} w-full`}
+            />
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs text-text-muted">
+              {s.estado === 'en_camino' ? (
+                s.cadete ? (
+                  <>
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-positive" aria-hidden />
+                      Ubicación {hace(s.cadete.actualizado_at, ahora)}
+                    </span>
+                    {enViaje && <span className="font-medium text-text-secondary">{textoAntes}</span>}
+                  </>
+                ) : (
+                  <span>Estamos esperando la ubicación del cadete. Apenas la comparta, lo vas a ver moverse acá.</span>
+                )
+              ) : (
+                <span>Cuando el pedido salga vas a ver al cadete moverse en el mapa.</span>
+              )}
+            </div>
           </section>
         )}
 

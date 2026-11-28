@@ -9,6 +9,7 @@ import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/t
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
 import { calcularLinea, fechaOperativa, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
 import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros } from '@/lib/tienda/caja';
+import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
 import type { CategoriaTienda, EstadoPedido, ItemCarrito, MedioPago, OpcionCongelada } from '@/lib/tienda/tipos';
 
 async function exigirAdmin(): Promise<string> {
@@ -61,6 +62,8 @@ export type PedidoTablero = {
   notas_internas: string | null;
   cadete_id: string | null;
   cadete_nombre: string | null;
+  orden_ruta: number | null;   // parada dentro del viaje del cadete
+  ruta_lote: string | null;
   created_at: string;
   aceptado_at: string | null;
   listo_at: string | null;
@@ -88,7 +91,7 @@ export type CadeteActivo = {
   id: string;
   nombre: string;
   telefono: string | null;
-  posicion: { lat: number; lng: number; actualizado_at: string } | null;
+  posicion: { lat: number; lng: number; rumbo: number | null; actualizado_at: string } | null;
   en_camino: number;
 };
 
@@ -112,6 +115,7 @@ export type Tablero = {
   cadetes: CadeteActivo[];
   resumen: ResumenNoche;
   local: { lat: number; lng: number };
+  nombreTienda: string;
 };
 
 const num = (v: unknown) => (v == null ? 0 : Number(v));
@@ -168,7 +172,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
     ids.length
       ? admin.from('tienda_pedido_eventos').select('pedido_id, estado, detalle, created_at').in('pedido_id', ids).order('created_at')
       : Promise.resolve({ data: [], error: null }),
-    admin.from('cadetes_posicion').select('equipo_id, lat, lng, actualizado_at'),
+    admin.from('cadetes_posicion').select('equipo_id, lat, lng, rumbo, actualizado_at'),
     ids.length
       ? admin.from('caja_movimientos').select('pedido_id, tipo, medio, monto, turno_id, caja_turnos(cerrado_at)').in('pedido_id', ids).in('tipo', ['cobro', 'devolucion'])
       : Promise.resolve({ data: [], error: null }),
@@ -244,6 +248,8 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       notas_internas: p.notas_internas,
       cadete_id: p.cadete_id,
       cadete_nombre: p.cadete_id ? cadeteNombre.get(p.cadete_id) ?? 'Cadete' : null,
+      orden_ruta: p.orden_ruta ?? null,
+      ruta_lote: p.ruta_lote ?? null,
       created_at: p.created_at,
       aceptado_at: p.aceptado_at,
       listo_at: p.listo_at,
@@ -273,7 +279,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       id: c.id,
       nombre: c.nombre,
       telefono: c.telefono,
-      posicion: pos ? { lat: Number(pos.lat), lng: Number(pos.lng), actualizado_at: pos.actualizado_at } : null,
+      posicion: pos ? { lat: Number(pos.lat), lng: Number(pos.lng), rumbo: pos.rumbo == null ? null : Number(pos.rumbo), actualizado_at: pos.actualizado_at } : null,
       en_camino: pedidos.filter((p) => p.cadete_id === c.id && p.estado === 'en_camino').length,
     };
   });
@@ -295,7 +301,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
     cancelados: pedidos.filter((p) => p.fecha_operativa === noche && p.estado === 'cancelado').length,
   };
 
-  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng } };
+  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre };
 }
 
 // ─── Acciones ──────────────────────────────────────────────────────────────
@@ -326,7 +332,7 @@ export async function cambiarEstado(
 export async function asignarCadete(id: string, cadeteId: string | null): Promise<Res> {
   await exigirAdmin();
   const admin = createAdminClient();
-  const { data: p } = await admin.from('tienda_pedidos').select('estado, tipo_entrega').eq('id', id).single();
+  const { data: p } = await admin.from('tienda_pedidos').select('estado, tipo_entrega, cadete_id').eq('id', id).single();
   if (!p) return { ok: false, mensaje: 'Pedido no encontrado' };
   if (p.tipo_entrega !== 'delivery') return { ok: false, mensaje: 'Solo los pedidos con delivery llevan cadete' };
   if (p.estado === 'entregado' || p.estado === 'cancelado') return { ok: false, mensaje: 'El pedido ya está cerrado' };
@@ -337,10 +343,75 @@ export async function asignarCadete(id: string, cadeteId: string | null): Promis
     if (!c) return { ok: false, mensaje: 'Cadete inválido' };
     nombre = c.nombre;
   }
-  const { error } = await admin.from('tienda_pedidos').update({ cadete_id: cadeteId, updated_at: new Date().toISOString() }).eq('id', id);
+  const anterior = p.cadete_id as string | null;
+  const cambiaDeViaje = anterior !== cadeteId;
+  const { error } = await admin
+    .from('tienda_pedidos')
+    .update({ cadete_id: cadeteId, ...(cambiaDeViaje ? { orden_ruta: null, ruta_lote: null } : {}), updated_at: new Date().toISOString() })
+    .eq('id', id);
   if (error) return { ok: false, mensaje: error.message };
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: id, estado: 'cadete', detalle: `Asignado: ${nombre}` });
+  // Ya en la calle: pasa al viaje del cadete nuevo y se reordenan ambos recorridos
+  if (p.estado === 'en_camino' && cambiaDeViaje && cadeteId) {
+    await armarViaje(admin, cadeteId, [id], { despachar: false }).catch(() => undefined);
+    if (anterior) await reordenarPendientes(admin, anterior).catch(() => undefined);
+  }
   return { ok: true };
+}
+
+// ─── Viajes (uno o varios pedidos con un cadete) ─────────────────────────────
+
+/**
+ * Despacha uno o varios pedidos con un cadete en el orden óptimo por calles.
+ * Si el cadete ya estaba en la calle, se suman a su viaje y se reordena.
+ */
+export async function despacharViaje(
+  cadeteId: string,
+  pedidoIds: string[]
+): Promise<{ ok: true; orden: string[] } | { ok: false; mensaje: string }> {
+  await exigirAdmin();
+  if (!cadeteId) return { ok: false, mensaje: 'Elegí un cadete' };
+  if (!Array.isArray(pedidoIds) || pedidoIds.length === 0) return { ok: false, mensaje: 'Elegí al menos un pedido' };
+  const admin = createAdminClient();
+  return armarViaje(admin, cadeteId, pedidoIds, { despachar: true, detalle: 'panel' });
+}
+
+export type ViajeVivo = {
+  cadete_id: string;
+  nombre: string;
+  posicion: { lat: number; lng: number; rumbo: number | null; actualizado_at: string } | null;
+  paradas: ParadaViaje[];
+};
+
+/** Cadetes con pedidos en camino (y su posición) para los mapas en vivo. */
+export async function obtenerViajesVivos(): Promise<{ local: { lat: number; lng: number }; viajes: ViajeVivo[] }> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+  const [cfg, cads, pos, enCamino] = await Promise.all([
+    admin.from('tienda_config').select('lat, lng').eq('id', 1).single(),
+    admin.from('equipo').select('id, nombre').eq('rol', 'cadete'),
+    admin.from('cadetes_posicion').select('equipo_id, lat, lng, rumbo, actualizado_at'),
+    admin.from('tienda_pedidos').select('cadete_id').eq('estado', 'en_camino').not('cadete_id', 'is', null),
+  ]);
+  const nombre = new Map((cads.data || []).map((c: any) => [c.id, c.nombre as string]));
+  const posPor = new Map(((pos.data || []) as any[]).map((x) => [x.equipo_id, x]));
+  const ids = new Set<string>([
+    ...((enCamino.data || []) as any[]).map((p) => p.cadete_id as string),
+    // cadetes que compartieron ubicación en los últimos 10 min aunque no lleven nada
+    ...((pos.data || []) as any[]).filter((x) => Date.now() - new Date(x.actualizado_at).getTime() < 10 * 60000).map((x) => x.equipo_id as string),
+  ]);
+  const viajes: ViajeVivo[] = [];
+  for (const id of ids) {
+    const x = posPor.get(id);
+    viajes.push({
+      cadete_id: id,
+      nombre: nombre.get(id) ?? 'Cadete',
+      posicion: x ? { lat: Number(x.lat), lng: Number(x.lng), rumbo: x.rumbo == null ? null : Number(x.rumbo), actualizado_at: x.actualizado_at } : null,
+      paradas: await paradasDelCadete(admin, id),
+    });
+  }
+  viajes.sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { local: { lat: Number(cfg.data?.lat), lng: Number(cfg.data?.lng) }, viajes };
 }
 
 export async function marcarPagado(id: string, pagado: boolean): Promise<Res> {
@@ -455,6 +526,43 @@ function totalCongelado(precioUnitario: number, opciones: OpcionCongelada[], can
   return (precioUnitario + porUnidad) * cantidad + porLinea;
 }
 
+// Stock controlado que consume un conjunto de líneas (mismo criterio que
+// crearPedidoTienda: producto, presentación e ítems de opción con stock no nulo).
+type ItemStock = { tabla: 'producto' | 'presentacion' | 'item'; id: string; cantidad: number; nombre: string };
+
+async function stockRequerido(
+  admin: ReturnType<typeof createAdminClient>,
+  lineas: { tienda_producto_id: string | null; presentacion_id?: string | null; cantidad: number; opciones: OpcionCongelada[]; nombre: string }[]
+): Promise<ItemStock[]> {
+  const prodIds = Array.from(new Set(lineas.map((l) => l.tienda_producto_id).filter((x): x is string => !!x)));
+  const presIds = Array.from(new Set(lineas.map((l) => l.presentacion_id).filter((x): x is string => !!x)));
+  const itemIds = Array.from(new Set(lineas.flatMap((l) => l.opciones.map((o) => o.item_id)).filter(Boolean)));
+  const [prods, pres, items] = await Promise.all([
+    prodIds.length ? admin.from('tienda_productos').select('id, nombre, stock').in('id', prodIds) : Promise.resolve({ data: [] as any[] }),
+    presIds.length ? admin.from('tienda_presentaciones').select('id, nombre, stock').in('id', presIds) : Promise.resolve({ data: [] as any[] }),
+    itemIds.length ? admin.from('tienda_opcion_items').select('id, nombre, stock').in('id', itemIds) : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const conStock = (rows: any[] | null) => new Map((rows || []).filter((r) => r.stock != null).map((r) => [r.id as string, r.nombre as string]));
+  const mProd = conStock(prods.data);
+  const mPres = conStock(pres.data);
+  const mItem = conStock(items.data);
+  const acc = new Map<string, ItemStock>();
+  const sumar = (tabla: ItemStock['tabla'], id: string, cantidad: number, nombre: string) => {
+    const k = `${tabla}:${id}`;
+    const v = acc.get(k) ?? { tabla, id, cantidad: 0, nombre };
+    v.cantidad += cantidad;
+    acc.set(k, v);
+  };
+  for (const l of lineas) {
+    if (l.tienda_producto_id && mProd.has(l.tienda_producto_id)) sumar('producto', l.tienda_producto_id, l.cantidad, mProd.get(l.tienda_producto_id)!);
+    if (l.presentacion_id && mPres.has(l.presentacion_id)) sumar('presentacion', l.presentacion_id, l.cantidad, l.nombre);
+    for (const o of l.opciones) {
+      if (mItem.has(o.item_id)) sumar('item', o.item_id, o.por_unidad === false ? o.cantidad : o.cantidad * l.cantidad, mItem.get(o.item_id)!);
+    }
+  }
+  return Array.from(acc.values());
+}
+
 export async function editarPedido(id: string, e: EdicionPedido): Promise<Res> {
   await exigirAdmin();
   const admin = createAdminClient();
@@ -567,11 +675,64 @@ export async function editarPedido(id: string, e: EdicionPedido): Promise<Res> {
   }
   if (cambios.length === 0) return { ok: true };
 
-  // Aplicar
+  // Stock controlado: se devuelve lo reservado y se reserva lo nuevo, todo o
+  // nada. Si no alcanza, se vuelve a reservar lo de antes y no se toca el pedido.
   const quitar = (actuales || []).filter((it: any) => !quedan.has(it.id)).map((it: any) => it.id);
+  const itemsCambian = actualizados.length > 0 || quitar.length > 0 || nuevos.length > 0;
+  const stockAnterior: unknown[] = Array.isArray(p.stock_descontado) ? p.stock_descontado : [];
+  let stockNuevo: unknown[] = stockAnterior;
+  if (itemsCambian) {
+    const finales = [
+      ...(actuales || [])
+        .filter((it: any) => quedan.has(it.id))
+        .map((it: any) => ({
+          tienda_producto_id: it.tienda_producto_id,
+          presentacion_id: it.presentacion_id ?? null,
+          cantidad: quedan.get(it.id)!,
+          opciones: (it.opciones || []) as OpcionCongelada[],
+          nombre: it.nombre,
+        })),
+      ...nuevos.map((n) => ({
+        tienda_producto_id: n.tienda_producto_id,
+        presentacion_id: n.presentacion_id ?? null,
+        cantidad: n.cantidad,
+        opciones: n.opciones as OpcionCongelada[],
+        nombre: n.nombre,
+      })),
+    ];
+    const requerido = await stockRequerido(admin, finales);
+    if (stockAnterior.length || requerido.length) {
+      if (stockAnterior.length) {
+        const { error: eRep } = await admin.rpc('tienda_reponer_stock', { p_items: stockAnterior });
+        if (eRep) return { ok: false, mensaje: 'No se pudo ajustar el stock. Probá de nuevo.' };
+      }
+      if (requerido.length) {
+        const { data: desc, error: eDesc } = await admin.rpc('tienda_descontar_stock', { p_items: requerido });
+        if (eDesc) {
+          if (stockAnterior.length) await admin.rpc('tienda_descontar_stock', { p_items: stockAnterior });
+          const m = /SIN_STOCK:(.+)/.exec(eDesc.message || '');
+          return { ok: false, mensaje: m ? `No alcanza el stock de ${m[1].trim()}. El pedido no se modificó.` : 'No se pudo reservar el stock.' };
+        }
+        stockNuevo = Array.isArray(desc) ? desc : [];
+      } else {
+        stockNuevo = [];
+      }
+      campos.stock_descontado = stockNuevo;
+    }
+  }
+  const revertirStock = async () => {
+    if (stockNuevo === stockAnterior) return;
+    if (stockNuevo.length) await admin.rpc('tienda_reponer_stock', { p_items: stockNuevo });
+    if (stockAnterior.length) await admin.rpc('tienda_descontar_stock', { p_items: stockAnterior });
+  };
+
+  // Aplicar
   if (nuevos.length) {
     const { error } = await admin.from('tienda_pedido_items').insert(nuevos);
-    if (error) return { ok: false, mensaje: error.message };
+    if (error) {
+      await revertirStock();
+      return { ok: false, mensaje: error.message };
+    }
   }
   for (const u of actualizados) {
     await admin.from('tienda_pedido_items').update({ cantidad: u.cantidad, total: u.total }).eq('id', u.id);
@@ -579,7 +740,10 @@ export async function editarPedido(id: string, e: EdicionPedido): Promise<Res> {
   if (quitar.length) await admin.from('tienda_pedido_items').delete().in('id', quitar);
   const ahora = new Date().toISOString();
   const { error } = await admin.from('tienda_pedidos').update({ ...campos, editado_at: ahora, updated_at: ahora }).eq('id', id);
-  if (error) return { ok: false, mensaje: error.message };
+  if (error) {
+    await revertirStock();
+    return { ok: false, mensaje: error.message };
+  }
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: id, estado: 'editado', detalle: cambios.join(' · ').slice(0, 300) });
   return { ok: true };
 }

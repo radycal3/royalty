@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Crown, KeyRound, Link2, MessageCircle, RefreshCw, ShieldOff } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Input, Modal, PageHeader, Skeleton, StatCard, useToast } from '@/components/ui';
 import { InputPesos, SeccionTitulo } from '@/components/tienda/admin-ui';
-import Mapa from '@/components/tienda/Mapa';
+import MapaViajes, { useRutasViajes, type ViajeMapa } from '../pedidos/MapaViajes';
+import { obtenerViajesVivos } from '../pedidos/actions';
 import { fechaOperativa, linkWhatsApp, normalizarTelefono } from '@/lib/tienda/calculo';
 import { formatARS } from '@/lib/utils/format';
 import { generarAcceso, guardarRendicion, obtenerCadetesTienda, obtenerPosiciones, revocarAcceso } from './actions';
@@ -21,6 +22,8 @@ export default function CadetesTiendaPage() {
   const [fecha, setFecha] = useState(() => fechaOperativa());
   const [datos, setDatos] = useState<DatosCadetesTienda | null>(null);
   const [posiciones, setPosiciones] = useState<PosicionCadete[]>([]);
+  const [viajes, setViajes] = useState<ViajeMapa[]>([]);
+  const [ahora, setAhora] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [origen, setOrigen] = useState('');
   const [copiado, setCopiado] = useState<string | null>(null);
@@ -50,18 +53,29 @@ export default function CadetesTiendaPage() {
     cargar(fecha);
   }, [fecha, cargar]);
 
-  // Mapa en vivo: refresca posiciones cada 10 s
+  // Mapa en vivo: motos, rutas y paradas, cada 6 s
   useEffect(() => {
-    const t = setInterval(async () => {
+    let vivo = true;
+    const tick = async () => {
       if (document.hidden) return;
       try {
-        setPosiciones(await obtenerPosiciones());
+        const [pos, v] = await Promise.all([obtenerPosiciones(), obtenerViajesVivos()]);
+        if (!vivo) return;
+        setPosiciones(pos);
+        setViajes(v.viajes);
+        setAhora(Date.now());
       } catch {
         /* reintenta en la próxima vuelta */
       }
-    }, 10000);
-    return () => clearInterval(t);
+    };
+    tick();
+    const t = setInterval(tick, 6000);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
   }, []);
+  const rutas = useRutasViajes(viajes, datos?.local ?? { lat: 0, lng: 0 });
 
   const totales = useMemo(() => {
     const r = datos?.rendicion || [];
@@ -134,16 +148,8 @@ export default function CadetesTiendaPage() {
           {/* ── Mapa en vivo + accesos ─────────────────────────── */}
           <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
             <section>
-              <SeccionTitulo accion={<span className="text-xs text-text-muted">Se actualiza cada 10 segundos</span>}>En la calle ahora</SeccionTitulo>
-              <Mapa
-                centro={datos.local}
-                zoom={13}
-                className="h-[340px] w-full"
-                marcadores={[
-                  { id: 'local', tipo: 'local', lat: datos.local.lat, lng: datos.local.lng, etiqueta: 'Royalty' },
-                  ...posiciones.map((p) => ({ id: p.equipo_id, tipo: 'cadete' as const, lat: p.lat, lng: p.lng, etiqueta: `${p.nombre} · ${haceCuanto(p.actualizado_at)}` })),
-                ]}
-              />
+              <SeccionTitulo accion={<span className="text-xs text-text-muted">En vivo · rutas por calle</span>}>En la calle ahora</SeccionTitulo>
+              <MapaViajes local={datos.local} viajes={viajes} rutas={rutas} ahora={ahora} className="h-[380px] w-full" />
               <div className="mt-2 flex flex-wrap gap-2">
                 {posiciones.length === 0 ? (
                   <p className="text-xs text-text-muted">Ningún cadete compartió ubicación en los últimos 10 minutos.</p>

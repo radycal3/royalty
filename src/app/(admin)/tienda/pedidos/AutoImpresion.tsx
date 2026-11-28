@@ -10,6 +10,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Printer } from 'lucide-react';
 import type { EstadoPedido } from '@/lib/tienda/tipos';
+import { conectada } from '@/lib/impresion/impresora';
+import type { PedidoImprimible } from '@/lib/impresion/formatos';
+import { abrirPaginaImpresion, imprimirPedido } from './Impresora';
 
 type Formato = 'comanda' | 'ticket';
 export type ConfigAutoImpresion = Partial<Record<EstadoPedido, Formato | null>>;
@@ -38,10 +41,26 @@ function guardar(c: ConfigAutoImpresion) {
   }
 }
 
-/** Abre (si corresponde) la ventana de impresión antes de la acción. */
-export function prepararImpresion(estado: EstadoPedido): { imprimir: (id: string) => void; cancelar: () => void } | null {
+/**
+ * Prepara la impresión automática de un cambio de estado. Si hay impresora
+ * térmica conectada en este navegador, imprime directo (ESC/POS) sin abrir
+ * nada; si no, abre la ventana ANTES de la acción para que no la bloqueen.
+ */
+export function prepararImpresion(
+  estado: EstadoPedido,
+  pedido?: PedidoImprimible & { id: string },
+  tienda = 'Royalty Burgers'
+): { imprimir: (id: string) => void; cancelar: () => void } | null {
   const formato = leerAutoImpresion()[estado];
   if (!formato) return null;
+  if (pedido && conectada()) {
+    return {
+      imprimir() {
+        imprimirPedido(pedido, formato, tienda);
+      },
+      cancelar() {},
+    };
+  }
   const win = window.open('', '_blank', 'width=420,height=680');
   if (win) {
     win.document.title = 'Preparando impresión…';
@@ -49,9 +68,7 @@ export function prepararImpresion(estado: EstadoPedido): { imprimir: (id: string
   }
   return {
     imprimir(id: string) {
-      const url = `/tienda/pedidos/${id}/imprimir${formato === 'ticket' ? '?formato=ticket' : ''}`;
-      if (win && !win.closed) win.location.href = url;
-      else window.open(url, '_blank');
+      abrirPaginaImpresion(id, formato, win);
     },
     cancelar() {
       if (win && !win.closed) win.close();
@@ -112,7 +129,8 @@ export function AutoImpresionConfig() {
             ))}
           </div>
           <p className="mt-3 text-[11px] leading-snug text-text-muted">
-            Tip: en Chrome activá “Imprimir sin preguntar” con el modo kiosco (--kiosk-printing) para que salga directo, sin diálogo.
+            Con una impresora térmica conectada (botón “Conectar impresora”) sale directo, sin diálogo. Sin impresora se abre la
+            comanda para imprimir desde el navegador.
           </p>
         </div>
       )}

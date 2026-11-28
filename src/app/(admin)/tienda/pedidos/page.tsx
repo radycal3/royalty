@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -25,6 +24,8 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  Route,
+  Share2,
   ShoppingBag,
   Store,
   Volume2,
@@ -37,6 +38,7 @@ import { ESTADOS_LABEL, type EstadoPedido } from '@/lib/tienda/tipos';
 import {
   asignarCadete,
   cambiarEstado,
+  despacharViaje,
   duplicarPedido,
   guardarEtiquetas,
   guardarNotaInterna,
@@ -53,11 +55,12 @@ import { ModalEditar } from './EditarPedido';
 import { ModalExportar } from './ExportarPedidos';
 import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Filtros';
 import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
+import { BotonImpresora, imprimirPedido } from './Impresora';
+import { ModalArmarViaje, ModalAvisarClientes } from './ArmarViaje';
+import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
+import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
+import { minutos } from '@/lib/tienda/rutas';
 
-const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
-  ssr: false,
-  loading: () => <div className="h-80 w-full animate-pulse rounded-2xl bg-surface-sunken" />,
-});
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -201,6 +204,9 @@ export default function CentroPedidosPage() {
   const [editando, setEditando] = useState<PedidoTablero | null>(null);
   const [exportando, setExportando] = useState(false);
   const [moviendo, setMoviendo] = useState(false);
+  const [armando, setArmando] = useState(false);
+  const [preArmar, setPreArmar] = useState<string[]>([]);
+  const [avisar, setAvisar] = useState<string[]>([]);
   const vistos = useRef<Set<string> | null>(null);
   const reqId = useRef(0);
   const { sonar, activar, bloqueado } = useCampana();
@@ -288,6 +294,28 @@ export default function CentroPedidosPage() {
   }, [visibles]);
   const detalle = pedidos.find((p) => p.id === abierto) ?? null;
 
+  // Viajes en curso: paradas de cada cadete en orden de entrega
+  const viajes: ViajeMapa[] = useMemo(() => {
+    if (!tablero) return [];
+    const out: ViajeMapa[] = [];
+    for (const c of tablero.cadetes) {
+      const paradas = tablero.pedidos
+        .filter((p) => p.estado === 'en_camino' && p.cadete_id === c.id)
+        .sort((a, b) => (a.orden_ruta ?? 999) - (b.orden_ruta ?? 999) || (a.salio_at || '').localeCompare(b.salio_at || ''))
+        .map((p) => ({ id: p.id, numero: p.numero, orden_ruta: p.orden_ruta, cliente_nombre: p.cliente_nombre, direccion: p.direccion, lat: p.lat, lng: p.lng }));
+      const fresca = c.posicion && Date.now() - new Date(c.posicion.actualizado_at).getTime() < 10 * 60000;
+      if (paradas.length || fresca) out.push({ cadete_id: c.id, nombre: c.nombre, posicion: c.posicion, paradas });
+    }
+    return out;
+  }, [tablero]);
+  const rutasViajes = useRutasViajes(viajes, tablero?.local ?? { lat: 0, lng: 0 });
+  const candidatosViaje = useMemo(
+    () => pedidos.filter((p) => p.tipo_entrega === 'delivery' && (p.estado === 'listo' || p.estado === 'preparando')),
+    [pedidos]
+  );
+  const listosDelivery = candidatosViaje.filter((p) => p.estado === 'listo').length;
+  const nombreTienda = tablero?.nombreTienda ?? 'Royalty Burgers';
+
   async function ejecutar(id: string, fn: () => Promise<{ ok: boolean; mensaje?: string }>, exito?: string): Promise<boolean> {
     setOcupado(id);
     try {
@@ -306,7 +334,7 @@ export default function CentroPedidosPage() {
 
   /** Cambio de estado + impresión automática configurada en este dispositivo. */
   async function moverConImpresion(p: PedidoTablero, estado: EstadoPedido, extra: { cadeteId?: string | null; motivo?: string } = {}) {
-    const imp = estado === 'cancelado' ? null : prepararImpresion(estado);
+    const imp = estado === 'cancelado' ? null : prepararImpresion(estado, p, nombreTienda);
     const ok = await ejecutar(p.id, () => cambiarEstado(p.id, estado, extra));
     if (ok) imp?.imprimir(p.id);
     else imp?.cancelar();
@@ -352,7 +380,54 @@ export default function CentroPedidosPage() {
       return;
     }
     setSinVer((s) => s.filter((x) => x !== p.id));
+    if (sig.estado === 'en_camino') {
+      despachar(cadeteId || p.cadete_id!, [p.id]);
+      return;
+    }
     moverConImpresion(p, sig.estado, { cadeteId: cadeteId || p.cadete_id });
+  }
+
+  /** Despacha uno o varios pedidos con un cadete (orden óptimo) y ofrece avisar. */
+  async function despachar(cadeteId: string, ids: string[]): Promise<boolean> {
+    const uno = ids.length === 1 ? pedidos.find((x) => x.id === ids[0]) : undefined;
+    // Con un solo pedido se respeta la auto-impresión (también por navegador);
+    // con varios, solo si hay térmica conectada (no abrir N ventanas).
+    const imp = uno ? prepararImpresion('en_camino', uno, nombreTienda) : null;
+    setOcupado(ids[0]);
+    try {
+      const r = await despacharViaje(cadeteId, ids);
+      if (!r.ok) {
+        imp?.cancelar();
+        showToast(r.mensaje, 'error');
+        return false;
+      }
+      if (uno) imp?.imprimir(uno.id);
+      else {
+        const formato = leerAutoImpresion().en_camino;
+        if (formato && impresoraConectada()) {
+          for (const id of r.orden) {
+            const ped = pedidos.find((x) => x.id === id);
+            if (ped && ids.includes(id)) await imprimirPedido(ped, formato, nombreTienda);
+          }
+        }
+      }
+      showToast(ids.length > 1 ? `Viaje despachado: ${ids.length} pedidos en orden de entrega` : 'Pedido despachado');
+      await cargar(fecha);
+      setAvisar(ids);
+      return true;
+    } catch (e) {
+      imp?.cancelar();
+      showToast(e instanceof Error ? e.message : 'Error', 'error');
+      return false;
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  async function imprimir(p: PedidoTablero, formato: 'comanda' | 'ticket') {
+    const r = await imprimirPedido(p, formato, nombreTienda);
+    if (r.via === 'directo') showToast(formato === 'ticket' ? 'Ticket impreso' : 'Comanda impresa');
+    else if (r.error) showToast(`${r.error} Se abrió la impresión del navegador.`, 'error');
   }
 
   function verNuevos() {
@@ -413,6 +488,17 @@ export default function CentroPedidosPage() {
               {bloqueado ? 'Activar sonido' : sonidoOn ? 'Sonido' : 'Silenciado'}
             </button>
             <AutoImpresionConfig />
+            <BotonImpresora />
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPreArmar([]);
+                setArmando(true);
+              }}
+              disabled={!tablero || candidatosViaje.length === 0}
+            >
+              <Route className="h-4 w-4" /> Armar viaje{listosDelivery ? ` (${listosDelivery})` : ''}
+            </Button>
             <Button variant="secondary" onClick={() => setVerMapa((v) => !v)}>
               <MapIcon className="h-4 w-4" /> {verMapa ? 'Ocultar mapa' : 'Mapa en vivo'}
             </Button>
@@ -484,7 +570,24 @@ export default function CentroPedidosPage() {
       )}
 
       {/* Mapa en vivo */}
-      {verMapa && tablero && <MapaEnVivo tablero={tablero} ahora={ahora} />}
+      {verMapa && tablero && (
+        <div className="animate-fade-up rounded-2xl border border-border bg-surface p-3">
+          <MapaViajes
+            local={tablero.local}
+            viajes={viajes}
+            rutas={rutasViajes}
+            ahora={ahora}
+            pendientes={pedidos
+              .filter((p) => p.tipo_entrega === 'delivery' && p.estado === 'listo' && p.lat != null && p.lng != null)
+              .map((p) => ({ id: p.id, lat: p.lat!, lng: p.lng!, etiqueta: `#${p.numero} ${p.cliente_nombre} · esperando cadete` }))}
+          />
+          <div className="mt-1 flex justify-end px-1">
+            <Link href="/tienda/cadetes" className="text-xs font-semibold text-brand hover:underline">
+              Links de cadetes y rendición
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Búsqueda, filtros y selección */}
       {tablero && (
@@ -539,6 +642,30 @@ export default function CentroPedidosPage() {
                       <p className="px-2 py-8 text-center text-xs text-text-muted">
                         {c.key === 'nuevo' && esHoy ? 'Esperando pedidos…' : 'Nada por acá'}
                       </p>
+                    ) : c.key === 'en_camino' ? (
+                      <ColumnaEnCamino
+                        lista={lista}
+                        viajes={viajes}
+                        rutas={rutasViajes}
+                        render={(p, extra) => (
+                          <TarjetaPedido
+                            key={p.id}
+                            p={p}
+                            ahora={ahora}
+                            cadetes={tablero.cadetes}
+                            destacado={false}
+                            ocupado={ocupado === p.id}
+                            seleccionable={seleccionando}
+                            seleccionado={seleccion.has(p.id)}
+                            onSeleccionar={() => alternarSeleccion(p.id)}
+                            onAbrir={() => (seleccionando ? alternarSeleccion(p.id) : setAbierto(p.id))}
+                            onAvanzar={(cad) => avanzar(p, cad)}
+                            parada={extra.parada}
+                            etaMin={extra.etaMin}
+                            onCompartir={() => setAvisar([p.id])}
+                          />
+                        )}
+                      />
                     ) : (
                       lista.map((p) => (
                         <TarjetaPedido
@@ -620,7 +747,34 @@ export default function CentroPedidosPage() {
         onCobrar={(medio) => detalle && ejecutar(detalle.id, () => cobrarPedido(detalle.id, medio), 'Cobro registrado en caja')}
         onDevolver={() => detalle && ejecutar(detalle.id, () => devolverCobro(detalle.id), 'Devolución registrada en caja')}
         onEtiquetas={(lista) => detalle && ejecutar(detalle.id, () => guardarEtiquetas(detalle.id, lista))}
+        onImprimir={(formato) => detalle && imprimir(detalle, formato)}
+        onCompartir={() => detalle && setAvisar([detalle.id])}
+        totalParadas={detalle?.cadete_id ? viajes.find((v) => v.cadete_id === detalle.cadete_id)?.paradas.length ?? 0 : 0}
+        etaMin={
+          detalle?.cadete_id && rutasViajes[detalle.cadete_id]?.etaParadas[detalle.id] != null
+            ? minutos(rutasViajes[detalle.cadete_id].etaParadas[detalle.id])
+            : null
+        }
       />
+
+      <ModalArmarViaje
+        abierto={armando}
+        candidatos={candidatosViaje}
+        preseleccion={preArmar}
+        cadetes={tablero?.cadetes ?? []}
+        local={tablero?.local ?? { lat: 0, lng: 0 }}
+        onClose={() => setArmando(false)}
+        onDespachar={async (cad, ids) => {
+          const ok = await despachar(cad, ids);
+          if (ok) {
+            setSeleccion(new Set());
+            setSeleccionando(false);
+          }
+          return ok;
+        }}
+      />
+
+      <ModalAvisarClientes pedidos={pedidos.filter((p) => avisar.includes(p.id))} onClose={() => setAvisar([])} />
 
       <ModalEditar
         p={editando}
@@ -650,6 +804,17 @@ export default function CentroPedidosPage() {
               {ESTADOS_LABEL[e]}
             </button>
           ))}
+          {candidatosViaje.some((p) => seleccion.has(p.id)) && (
+            <button
+              onClick={() => {
+                setPreArmar(candidatosViaje.filter((p) => seleccion.has(p.id)).map((p) => p.id));
+                setArmando(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-gold px-3 py-1.5 text-xs font-semibold text-ink hover:brightness-105"
+            >
+              <Route className="h-3.5 w-3.5" /> Armar viaje
+            </button>
+          )}
           <button onClick={() => setSeleccion(new Set())} className="ml-auto text-xs text-white/60 hover:text-white">
             Limpiar
           </button>
@@ -691,6 +856,9 @@ function TarjetaPedido({
   onSeleccionar,
   onAbrir,
   onAvanzar,
+  parada,
+  etaMin,
+  onCompartir,
 }: {
   p: PedidoTablero;
   ahora: number;
@@ -702,6 +870,9 @@ function TarjetaPedido({
   onSeleccionar: () => void;
   onAbrir: () => void;
   onAvanzar: (cadeteId?: string) => void;
+  parada?: number | null;
+  etaMin?: number | null;
+  onCompartir?: () => void;
 }) {
   const [cadeteSel, setCadeteSel] = useState<string>(p.cadete_id ?? '');
   useEffect(() => setCadeteSel(p.cadete_id ?? ''), [p.cadete_id]);
@@ -735,6 +906,11 @@ function TarjetaPedido({
                 className="h-4 w-4 accent-[var(--color-ink)]"
               />
             )}
+            {parada != null && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-[11px] font-bold text-white" title="Parada en el viaje">
+                {parada}
+              </span>
+            )}
             #{p.numero}
             {p.origen === 'mostrador' && <Store className="h-3.5 w-3.5 text-text-muted" aria-label="Mostrador" />}
           </span>
@@ -743,6 +919,9 @@ function TarjetaPedido({
             {abiertoAun ? `${min} min` : hora(p.entregado_at || p.created_at)}
           </span>
         </div>
+        {p.estado === 'en_camino' && etaMin != null && (
+          <p className="mt-0.5 text-[11px] font-semibold text-brand">Llega en ~{etaMin} min</p>
+        )}
         <p className="mt-0.5 truncate text-sm font-medium text-text-primary">{p.cliente_nombre}</p>
         <p className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary">
           {p.tipo_entrega === 'delivery' ? (
@@ -817,8 +996,67 @@ function TarjetaPedido({
           </Button>
         </div>
       )}
+      {p.estado === 'en_camino' && onCompartir && !seleccionable && (
+        <div className="-mt-1 px-3.5 pb-2.5">
+          <button
+            onClick={onCompartir}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-text-secondary hover:border-positive/40 hover:text-positive"
+          >
+            <Share2 className="h-3.5 w-3.5" /> Compartir seguimiento
+          </button>
+        </div>
+      )}
       {(!sig || seleccionable) && <div className="h-3" />}
     </article>
+  );
+}
+
+// ─── En camino agrupado por viaje ────────────────────────────────────────
+
+function ColumnaEnCamino({
+  lista,
+  viajes,
+  rutas,
+  render,
+}: {
+  lista: PedidoTablero[];
+  viajes: ViajeMapa[];
+  rutas: ReturnType<typeof useRutasViajes>;
+  render: (p: PedidoTablero, extra: { parada: number | null; etaMin: number | null }) => React.ReactNode;
+}) {
+  const grupos = new Map<string, PedidoTablero[]>();
+  for (const p of lista) {
+    const k = p.cadete_id ?? 'sin';
+    grupos.set(k, [...(grupos.get(k) || []), p]);
+  }
+  return (
+    <>
+      {Array.from(grupos.entries()).map(([cad, ps]) => {
+        const orden = [...ps].sort((a, b) => (a.orden_ruta ?? 999) - (b.orden_ruta ?? 999));
+        const r = cad !== 'sin' ? rutas[cad] : undefined;
+        const nombre = ps[0].cadete_nombre ?? 'Sin cadete';
+        return (
+          <div key={cad} className="space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1 pt-1">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-text-primary">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: cad !== 'sin' ? colorDe(viajes, cad) : 'var(--color-text-muted)' }} />
+                <Bike className="h-3.5 w-3.5" /> {nombre}
+              </span>
+              <span className="text-[11px] text-text-muted">
+                {ps.length} parada{ps.length === 1 ? '' : 's'}
+                {r ? ` · ~${minutos(r.etaTotal)} min` : ''}
+              </span>
+            </div>
+            {orden.map((p, i) =>
+              render(p, {
+                parada: p.orden_ruta ?? (orden.length > 1 ? i + 1 : null),
+                etaMin: r?.etaParadas[p.id] != null ? minutos(r.etaParadas[p.id]) : null,
+              })
+            )}
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -854,6 +1092,10 @@ function DetallePedido({
   onCobrar,
   onDevolver,
   onEtiquetas,
+  onImprimir,
+  onCompartir,
+  totalParadas,
+  etaMin,
 }: {
   p: PedidoTablero | null;
   cadetes: CadeteActivo[];
@@ -871,7 +1113,12 @@ function DetallePedido({
   onCobrar: (medio: 'efectivo' | 'transferencia' | 'mercadopago') => void;
   onDevolver: () => void;
   onEtiquetas: (lista: string[]) => void;
+  onImprimir: (formato: 'comanda' | 'ticket') => void;
+  onCompartir: () => void;
+  totalParadas: number;
+  etaMin: number | null;
 }) {
+  const [copiado, setCopiado] = useState(false);
   const [nota, setNota] = useState('');
   const [etiquetaNueva, setEtiquetaNueva] = useState('');
   const [origen, setOrigen] = useState('');
@@ -983,12 +1230,32 @@ function DetallePedido({
                 <MessageCircle className="h-3.5 w-3.5 text-positive" /> Avisar por WhatsApp
               </Button>
             </a>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${origen}/seguimiento/${d.codigo}`);
+                  setCopiado(true);
+                  setTimeout(() => setCopiado(false), 1800);
+                } catch {
+                  /* sin portapapeles */
+                }
+              }}
+            >
+              {copiado ? <Check className="h-3.5 w-3.5 text-positive" /> : <Copy className="h-3.5 w-3.5" />} {copiado ? 'Link copiado' : 'Copiar link de seguimiento'}
+            </Button>
             <a href={`${origen}/seguimiento/${d.codigo}`} target="_blank" rel="noopener noreferrer">
               <Button size="sm" variant="ghost">
-                <ExternalLink className="h-3.5 w-3.5" /> Seguimiento
+                <ExternalLink className="h-3.5 w-3.5" /> Ver
               </Button>
             </a>
           </div>
+          {d.estado === 'en_camino' && (
+            <button onClick={onCompartir} className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-positive hover:underline">
+              <Share2 className="h-3.5 w-3.5" /> Mandar “tu pedido salió” con el mapa en vivo
+            </button>
+          )}
         </section>
 
         {/* Entrega */}
@@ -1030,6 +1297,13 @@ function DetallePedido({
                     ))}
                   </select>
                 </div>
+              )}
+              {d.estado === 'en_camino' && d.cadete_nombre && (
+                <p className="rounded-lg bg-gold-bg/60 px-2.5 py-1.5 text-xs text-gold-dark">
+                  Con {d.cadete_nombre}
+                  {d.orden_ruta ? ` · parada ${d.orden_ruta}${totalParadas > 1 ? ` de ${totalParadas}` : ''}` : ''}
+                  {etaMin != null ? ` · llega en ~${etaMin} min` : ''}
+                </p>
               )}
               {cerrado && d.cadete_nombre && <p className="text-xs text-text-secondary">Llevó: {d.cadete_nombre}</p>}
             </div>
@@ -1224,16 +1498,12 @@ function DetallePedido({
           <Button size="sm" variant="secondary" onClick={onDuplicar} loading={ocupado}>
             <Copy className="h-3.5 w-3.5" /> Duplicar
           </Button>
-          <a href={`/tienda/pedidos/${d.id}/imprimir`} target="_blank" rel="noopener noreferrer">
-            <Button size="sm" variant="secondary">
-              <Printer className="h-3.5 w-3.5" /> Comanda
-            </Button>
-          </a>
-          <a href={`/tienda/pedidos/${d.id}/imprimir?formato=ticket`} target="_blank" rel="noopener noreferrer">
-            <Button size="sm" variant="secondary">
-              <Printer className="h-3.5 w-3.5" /> Ticket
-            </Button>
-          </a>
+          <Button size="sm" variant="secondary" onClick={() => onImprimir('comanda')}>
+            <Printer className="h-3.5 w-3.5" /> Comanda
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => onImprimir('ticket')}>
+            <Printer className="h-3.5 w-3.5" /> Ticket
+          </Button>
           {d.estado === 'entregado' && (
             <Button size="sm" variant="ghost" onClick={() => onEstado(d.tipo_entrega === 'delivery' ? 'en_camino' : 'listo')} loading={ocupado}>
               Deshacer entregado
@@ -1324,43 +1594,5 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
         />
       )}
     </Modal>
-  );
-}
-
-// ─── Mapa en vivo ────────────────────────────────────────────────────────
-
-function MapaEnVivo({ tablero, ahora }: { tablero: Tablero; ahora: number }) {
-  const recientes = tablero.cadetes.filter((c) => c.posicion && ahora - new Date(c.posicion.actualizado_at).getTime() < 10 * 60000);
-  const enCamino = tablero.pedidos.filter((p) => p.estado === 'en_camino' && p.lat != null && p.lng != null);
-  const marcadores = [
-    { id: 'local', lat: tablero.local.lat, lng: tablero.local.lng, tipo: 'local' as const, etiqueta: 'Royalty' },
-    ...recientes.map((c) => ({
-      id: `c-${c.id}`,
-      lat: c.posicion!.lat,
-      lng: c.posicion!.lng,
-      tipo: 'cadete' as const,
-      etiqueta: `${c.nombre} · hace ${minutosDesde(c.posicion!.actualizado_at, ahora)} min`,
-    })),
-    ...enCamino.map((p) => ({ id: `p-${p.id}`, lat: p.lat!, lng: p.lng!, tipo: 'destino' as const, etiqueta: `#${p.numero} · ${p.cliente_nombre}` })),
-  ];
-  return (
-    <div className="animate-fade-up rounded-2xl border border-border bg-surface p-3">
-      <Mapa centro={tablero.local} zoom={13} marcadores={marcadores} className="h-80 w-full" />
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-text-secondary">
-        {recientes.length === 0 ? (
-          <span>Ningún cadete está compartiendo ubicación ahora. Se activa solo cuando sale con un pedido desde su link.</span>
-        ) : (
-          recientes.map((c) => (
-            <span key={c.id} className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-gold" />
-              {c.nombre}: {c.en_camino} en camino
-            </span>
-          ))
-        )}
-        <Link href="/tienda/cadetes" className="ml-auto font-semibold text-brand hover:underline">
-          Links de cadetes
-        </Link>
-      </div>
-    </div>
   );
 }

@@ -38,9 +38,18 @@ export type Seguimiento = {
     nombre: string;
     lat: number;
     lng: number;
+    rumbo: number | null;        // grados (0 = norte), si el GPS lo informa
     actualizado_at: string;
-    km_restantes: number;
-    minutos: number;
+    km_restantes: number;        // en línea recta (respaldo si no hay ruta)
+    minutos: number;             // estimación de respaldo (sin ruta por calles)
+  } | null;
+  // Viaje del cadete (solo en camino). Las otras paradas van SOLO como
+  // coordenadas redondeadas (~100 m) para dibujar la ruta y calcular la demora:
+  // nunca nombre, dirección ni teléfono de otros clientes.
+  viaje: {
+    orden: number | null;        // posición de este pedido en el recorrido
+    antes: number;               // entregas que el cadete hace antes de esta
+    previas: { lat: number; lng: number }[]; // paradas anteriores, en orden
   } | null;
 };
 
@@ -51,7 +60,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
   const { data: p } = await admin
     .from('tienda_pedidos')
     .select(
-      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id'
+      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id, orden_ruta'
     )
     .eq('codigo', codigo)
     .maybeSingle();
@@ -76,22 +85,49 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
   const destino = p.lat != null && p.lng != null ? { lat: Number(p.lat), lng: Number(p.lng) } : null;
 
   let cadete: Seguimiento['cadete'] = null;
+  let viaje: Seguimiento['viaje'] = null;
   if (p.estado === 'en_camino' && p.cadete_id) {
-    const [{ data: pos }, { data: eq }] = await Promise.all([
-      admin.from('cadetes_posicion').select('lat, lng, actualizado_at').eq('equipo_id', p.cadete_id).maybeSingle(),
+    const [{ data: pos }, { data: eq }, { data: otros }] = await Promise.all([
+      admin.from('cadetes_posicion').select('lat, lng, rumbo, actualizado_at').eq('equipo_id', p.cadete_id).maybeSingle(),
       admin.from('equipo').select('nombre').eq('id', p.cadete_id).maybeSingle(),
+      admin
+        .from('tienda_pedidos')
+        .select('id, lat, lng, orden_ruta')
+        .eq('cadete_id', p.cadete_id)
+        .eq('estado', 'en_camino')
+        .neq('id', p.id),
     ]);
+
+    // Paradas anteriores a esta en el recorrido (si no hay orden, ninguna)
+    const miOrden: number | null = p.orden_ruta ?? null;
+    const redondeo = (x: unknown) => Math.round(Number(x) * 1000) / 1000;
+    const previas =
+      miOrden == null
+        ? []
+        : (otros || [])
+            .filter((o: any) => o.orden_ruta != null && o.orden_ruta < miOrden && o.lat != null && o.lng != null)
+            .sort((a: any, b: any) => a.orden_ruta - b.orden_ruta)
+            .map((o: any) => ({ lat: redondeo(o.lat), lng: redondeo(o.lng) }));
+    viaje = { orden: miOrden, antes: previas.length, previas };
+
     const fresca = pos && Date.now() - new Date(pos.actualizado_at).getTime() < 10 * 60 * 1000;
     if (pos && fresca) {
       const c = { lat: Number(pos.lat), lng: Number(pos.lng) };
-      const km = destino ? distanciaKm(c, destino) : 0;
+      // Respaldo en línea recta pasando por las paradas previas
+      let km = 0;
+      let desde = c;
+      for (const q of [...previas, ...(destino ? [destino] : [])]) {
+        km += distanciaKm(desde, q);
+        desde = q;
+      }
       cadete = {
         nombre: (eq?.nombre || 'Tu cadete').split(' ')[0],
         ...c,
+        rumbo: pos.rumbo != null && Number.isFinite(Number(pos.rumbo)) ? Number(pos.rumbo) : null,
         actualizado_at: pos.actualizado_at,
         km_restantes: Math.round(km * 10) / 10,
-        // 22 km/h promedio en ciudad + 2 min de bajada/entrega
-        minutos: Math.max(1, Math.round((km / 22) * 60 + 2)),
+        // 22 km/h promedio en ciudad + 2 min por cada entrega (previas + la propia)
+        minutos: Math.max(1, Math.round((km / 22) * 60 + 2 * (previas.length + 1))),
       };
     }
   }
@@ -136,5 +172,6 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     destino,
     estimado_at: estimado,
     cadete,
+    viaje,
   };
 }

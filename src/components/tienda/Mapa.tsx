@@ -13,8 +13,23 @@ export type MarcadorMapa = {
   id: string;
   lat: number;
   lng: number;
-  tipo: 'local' | 'destino' | 'cadete';
+  /**
+   * moto = cadete en movimiento (se anima entre posiciones y mira hacia donde va).
+   * parada = destino numerado de una ruta (numero; hecha = ya entregado).
+   */
+  tipo: 'local' | 'destino' | 'cadete' | 'moto' | 'parada';
   etiqueta?: string;
+  rumbo?: number | null;   // grados, 0 = norte (moto)
+  numero?: number;         // parada
+  hecha?: boolean;         // parada entregada
+  resaltar?: boolean;      // parada del cliente que mira
+};
+
+export type RutaMapa = {
+  id: string;
+  puntos: [number, number][]; // [lat, lng]
+  color?: string;
+  punteada?: boolean;
 };
 
 export type CirculoMapa = {
@@ -31,6 +46,9 @@ type Props = {
   zoom?: number;
   marcadores?: MarcadorMapa[];
   circulos?: CirculoMapa[];
+  rutas?: RutaMapa[];
+  /** id de un marcador que la vista sigue si se sale de pantalla (la moto). */
+  seguir?: string;
   /** Pin arrastrable (dirección del cliente). */
   pin?: { lat: number; lng: number } | null;
   onPinChange?: (p: { lat: number; lng: number }) => void;
@@ -42,11 +60,70 @@ type Props = {
   interactivo?: boolean;
 };
 
-const ICONOS: Record<MarcadorMapa['tipo'], string> = {
-  local: `<div style="width:38px;height:38px;border-radius:999px;background:#15120e;border:2px solid #c9a14a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 40 40" width="22" height="22"><path d="M6 29.5 4 13.2a1 1 0 0 1 1.6-.92l7.03 5.4 6.5-10.04a1 1 0 0 1 1.68 0l6.5 10.04 7.03-5.4a1 1 0 0 1 1.6.92L34 29.5H6Z" fill="#d9b560"/><rect x="6" y="31.2" width="28" height="3.4" rx="1.4" fill="#d9b560"/></svg></div>`,
-  destino: `<div style="width:34px;height:34px;border-radius:999px 999px 999px 0;transform:rotate(-45deg);background:#c2312b;border:3px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.35)"></div>`,
-  cadete: `<div class="rb-cadete" style="width:42px;height:42px;border-radius:999px;background:#c9a14a;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(201,161,74,.25),0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#15120e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></div>`,
-};
+const LOCAL_HTML = `<div style="width:38px;height:38px;border-radius:999px;background:#15120e;border:2px solid #c9a14a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 40 40" width="22" height="22"><path d="M6 29.5 4 13.2a1 1 0 0 1 1.6-.92l7.03 5.4 6.5-10.04a1 1 0 0 1 1.68 0l6.5 10.04 7.03-5.4a1 1 0 0 1 1.6.92L34 29.5H6Z" fill="#d9b560"/><rect x="6" y="31.2" width="28" height="3.4" rx="1.4" fill="#d9b560"/></svg></div>`;
+const DESTINO_HTML = `<div style="width:34px;height:34px;border-radius:999px 999px 999px 0;transform:rotate(-45deg);background:#c2312b;border:3px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.35)"></div>`;
+const CADETE_HTML = `<div style="width:42px;height:42px;border-radius:999px;background:#c9a14a;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(201,161,74,.25),0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#15120e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></div>`;
+
+// Moto de reparto vista de costado (mira a la derecha; se espeja si va al oeste).
+const MOTO_SVG = `<svg viewBox="0 0 64 44" width="46" height="32" aria-hidden="true">
+  <ellipse cx="32" cy="41" rx="22" ry="2.6" fill="rgba(0,0,0,.22)"/>
+  <circle cx="13" cy="32" r="8" fill="#15120e"/><circle cx="13" cy="32" r="3.2" fill="#d9b560"/>
+  <circle cx="51" cy="32" r="8" fill="#15120e"/><circle cx="51" cy="32" r="3.2" fill="#d9b560"/>
+  <path d="M10 26c4-6 14-8 22-7l6 1 7-9h5l-6 10c4 1 7 4 8 8H40c-2-5-8-7-14-6l-4 7H10z" fill="#c9a14a" stroke="#15120e" stroke-width="1.6" stroke-linejoin="round"/>
+  <rect x="2" y="9" width="17" height="14" rx="3" fill="#15120e"/><path d="M6 14.5l2.4-3 2.6 2 2.6-2 2.4 3v3.5H6z" fill="#d9b560"/>
+  <path d="M44 11l4-5h4" fill="none" stroke="#15120e" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="30" cy="9" r="5" fill="#15120e"/><path d="M27 14l-3 8h10l2-7z" fill="#15120e"/>
+</svg>`;
+function motoHtml(rumbo: number | null | undefined) {
+  const oeste = rumbo != null && rumbo > 180 && rumbo < 360;
+  return `<div class="rb-moto" style="position:relative;width:56px;height:48px;display:flex;align-items:center;justify-content:center">
+    <span style="position:absolute;inset:6px;border-radius:999px;background:rgba(201,161,74,.28);animation:rb-pulso 1.8s ease-out infinite"></span>
+    <span class="rb-moto-cuerpo" style="position:relative;display:block;transform:scaleX(${oeste ? -1 : 1});transition:transform .4s;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))">${MOTO_SVG}</span>
+  </div>`;
+}
+function paradaHtml(n: number, hecha: boolean, resaltar: boolean) {
+  const bg = hecha ? '#7d7466' : resaltar ? '#c2312b' : '#15120e';
+  const borde = resaltar ? '#fff' : '#d9b560';
+  const tam = resaltar ? 38 : 30;
+  return `<div style="width:${tam}px;height:${tam}px;border-radius:999px;background:${bg};border:3px solid ${borde};color:#fff;font:700 ${resaltar ? 15 : 13}px/1 Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(0,0,0,.35)">${hecha ? '✓' : n}</div>`;
+}
+function iconoDe(L: typeof Leaflet, m: MarcadorMapa) {
+  switch (m.tipo) {
+    case 'local':
+      return L.divIcon({ html: LOCAL_HTML, className: '', iconSize: [40, 40], iconAnchor: [20, 20] });
+    case 'destino':
+      return L.divIcon({ html: DESTINO_HTML, className: '', iconSize: [40, 40], iconAnchor: [17, 34] });
+    case 'cadete':
+      return L.divIcon({ html: CADETE_HTML, className: '', iconSize: [42, 42], iconAnchor: [21, 21] });
+    case 'moto':
+      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [56, 48], iconAnchor: [28, 30] });
+    case 'parada': {
+      const t = m.resaltar ? 38 : 30;
+      return L.divIcon({ html: paradaHtml(m.numero ?? 0, !!m.hecha, !!m.resaltar), className: '', iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
+    }
+  }
+}
+const claveIcono = (m: MarcadorMapa) => `${m.tipo}|${m.numero ?? ''}|${m.hecha ? 1 : 0}|${m.resaltar ? 1 : 0}`;
+
+/** Desliza un marcador hasta su nueva posición (la moto no "salta"). */
+function animarHasta(mk: Leaflet.Marker, destino: [number, number], ms: number) {
+  const ini = mk.getLatLng();
+  const d = Math.abs(ini.lat - destino[0]) + Math.abs(ini.lng - destino[1]);
+  const prev = (mk as any)._rbAnim as number | undefined;
+  if (prev) cancelAnimationFrame(prev);
+  if (d === 0 || d > 0.05) {
+    mk.setLatLng(destino); // muy lejos (o igual): sin animación
+    return;
+  }
+  const t0 = performance.now();
+  const paso = (t: number) => {
+    const k = Math.min(1, (t - t0) / ms);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    mk.setLatLng([ini.lat + (destino[0] - ini.lat) * e, ini.lng + (destino[1] - ini.lng) * e]);
+    if (k < 1) (mk as any)._rbAnim = requestAnimationFrame(paso);
+  };
+  (mk as any)._rbAnim = requestAnimationFrame(paso);
+}
 
 const PIN_HTML = `<div style="position:relative;width:40px;height:52px"><div style="position:absolute;left:4px;top:0;width:32px;height:32px;border-radius:999px 999px 999px 0;transform:rotate(-45deg);background:#c9a14a;border:3px solid #15120e;box-shadow:0 8px 18px rgba(0,0,0,.35)"></div><div style="position:absolute;left:15px;top:11px;width:10px;height:10px;border-radius:999px;background:#15120e"></div></div>`;
 
@@ -55,6 +132,8 @@ export default function Mapa({
   zoom = 14,
   marcadores = [],
   circulos = [],
+  rutas = [],
+  seguir,
   pin,
   onPinChange,
   onClick,
@@ -66,6 +145,8 @@ export default function Mapa({
   const mapRef = useRef<Leaflet.Map | null>(null);
   const LRef = useRef<typeof Leaflet | null>(null);
   const capaRef = useRef<Leaflet.LayerGroup | null>(null);
+  const rutaCapaRef = useRef<Leaflet.LayerGroup | null>(null);
+  const iconoRef = useRef<Map<string, string>>(new Map());
   const pinRef = useRef<Leaflet.Marker | null>(null);
   const marcRef = useRef<Map<string, Leaflet.Marker>>(new Map());
   const cbRef = useRef({ onPinChange, onClick });
@@ -94,6 +175,13 @@ export default function Mapa({
         attribution: '© OpenStreetMap',
       }).addTo(map);
       capaRef.current = L.layerGroup().addTo(map);
+      rutaCapaRef.current = L.layerGroup().addTo(map);
+      if (!document.getElementById('rb-mapa-css')) {
+        const st = document.createElement('style');
+        st.id = 'rb-mapa-css';
+        st.textContent = '@keyframes rb-pulso{0%{transform:scale(.6);opacity:.9}100%{transform:scale(1.5);opacity:0}}';
+        document.head.appendChild(st);
+      }
       map.on('click', (e: Leaflet.LeafletMouseEvent) => {
         const p = { lat: e.latlng.lat, lng: e.latlng.lng };
         cbRef.current.onClick?.(p);
@@ -110,6 +198,7 @@ export default function Mapa({
       mapRef.current = null;
       pinRef.current = null;
       marcRef.current.clear();
+      iconoRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -134,27 +223,66 @@ export default function Mapa({
         .addTo(capa);
     }
 
-    // Marcadores: se reutilizan para animar el movimiento del cadete
+    // Rutas: borde oscuro + trazo de color (estilo apps de delivery)
+    const rc = rutaCapaRef.current;
+    if (rc) {
+      rc.clearLayers();
+      for (const r of rutas) {
+        if (r.puntos.length < 2) continue;
+        L.polyline(r.puntos, { color: '#15120e', weight: 8, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(rc);
+        L.polyline(r.puntos, {
+          color: r.color || '#c9a14a',
+          weight: 4.5,
+          opacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+          dashArray: r.punteada ? '2 9' : undefined,
+        }).addTo(rc);
+      }
+    }
+
+    // Marcadores: se reutilizan para animar el movimiento de la moto
     const vivos = new Set<string>();
     for (const m of marcadores) {
       vivos.add(m.id);
       const existente = marcRef.current.get(m.id);
+      const clave = claveIcono(m);
       if (existente) {
-        existente.setLatLng([m.lat, m.lng]);
+        if (iconoRef.current.get(m.id) !== clave) {
+          existente.setIcon(iconoDe(L, m));
+          iconoRef.current.set(m.id, clave);
+        }
+        if (m.tipo === 'moto' || m.tipo === 'cadete') {
+          animarHasta(existente, [m.lat, m.lng], 2800);
+          // Espejar la moto según hacia dónde va
+          const cuerpo = existente.getElement()?.querySelector<HTMLElement>('.rb-moto-cuerpo');
+          if (cuerpo && m.rumbo != null) cuerpo.style.transform = `scaleX(${m.rumbo > 180 && m.rumbo < 360 ? -1 : 1})`;
+        } else {
+          existente.setLatLng([m.lat, m.lng]);
+        }
+        if (m.etiqueta) existente.setTooltipContent(m.etiqueta);
       } else {
         const mk = L.marker([m.lat, m.lng], {
-          icon: L.divIcon({ html: ICONOS[m.tipo], className: '', iconSize: [40, 40], iconAnchor: m.tipo === 'destino' ? [17, 34] : [20, 20] }),
-          zIndexOffset: m.tipo === 'cadete' ? 1000 : 0,
+          icon: iconoDe(L, m),
+          zIndexOffset: m.tipo === 'moto' || m.tipo === 'cadete' ? 1000 : m.tipo === 'parada' && m.resaltar ? 500 : 0,
         }).addTo(map);
         if (m.etiqueta) mk.bindTooltip(m.etiqueta, { direction: 'top', offset: [0, -18] });
         marcRef.current.set(m.id, mk);
+        iconoRef.current.set(m.id, clave);
       }
     }
     for (const [id, mk] of marcRef.current) {
       if (!vivos.has(id)) {
         mk.remove();
         marcRef.current.delete(id);
+        iconoRef.current.delete(id);
       }
+    }
+
+    // Seguir a la moto si se va de la vista
+    if (seguir) {
+      const m = marcadores.find((x) => x.id === seguir);
+      if (m && !map.getBounds().pad(-0.15).contains([m.lat, m.lng])) map.panTo([m.lat, m.lng], { animate: true });
     }
 
     // Pin arrastrable
@@ -179,6 +307,7 @@ export default function Mapa({
 
     if (encuadrar && !encuadradoRef.current) {
       const puntos: [number, number][] = marcadores.map((m) => [m.lat, m.lng]);
+      for (const r of rutas) puntos.push(...r.puntos);
       if (pin) puntos.push([pin.lat, pin.lng]);
       if (puntos.length >= 2) {
         map.fitBounds(L.latLngBounds(puntos), { padding: [48, 48], maxZoom: 16 });
@@ -191,7 +320,7 @@ export default function Mapa({
   useEffect(() => {
     dibujar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(marcadores), JSON.stringify(circulos), pin?.lat, pin?.lng]);
+  }, [JSON.stringify(marcadores), JSON.stringify(circulos), JSON.stringify(rutas), pin?.lat, pin?.lng, seguir]);
 
   // Recentrar cuando cambia el centro pedido (ej. buscó una dirección)
   useEffect(() => {

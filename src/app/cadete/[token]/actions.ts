@@ -5,6 +5,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido } from '@/lib/tienda/pedidos-core';
+import { armarViaje, reordenarPendientes } from '@/lib/tienda/viajes';
 import { cargarConfig } from '@/lib/tienda/datos';
 import { fechaOperativa } from '@/lib/tienda/calculo';
 
@@ -40,6 +41,7 @@ export type PedidoCadete = {
   nota: string | null;
   unidades: number;
   salio_at: string | null;
+  orden_ruta: number | null;
 };
 
 export type NocheCadete = {
@@ -88,11 +90,12 @@ function mapear(p: any, unidades: number): PedidoCadete {
     nota: p.nota,
     unidades,
     salio_at: p.salio_at,
+    orden_ruta: p.orden_ruta ?? null,
   };
 }
 
 const SELECT =
-  'id, numero, estado, cliente_nombre, cliente_telefono, direccion, referencia, lat, lng, zona_nombre, viajes, total, medio_pago, paga_con, pagado, nota, salio_at, cadete_id';
+  'id, numero, estado, cliente_nombre, cliente_telefono, direccion, referencia, lat, lng, zona_nombre, viajes, total, medio_pago, paga_con, pagado, nota, salio_at, cadete_id, orden_ruta';
 
 export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> {
   const admin = createAdminClient();
@@ -101,7 +104,13 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
 
   const hoy = fechaOperativa();
   const [mios, libres, entregados, cfgRes, config] = await Promise.all([
-    admin.from('tienda_pedidos').select(SELECT).eq('cadete_id', cadete.id).in('estado', ['listo', 'en_camino']).order('created_at'),
+    admin
+      .from('tienda_pedidos')
+      .select(SELECT)
+      .eq('cadete_id', cadete.id)
+      .in('estado', ['listo', 'en_camino'])
+      .order('orden_ruta', { ascending: true, nullsFirst: false })
+      .order('created_at'),
     admin
       .from('tienda_pedidos')
       .select(SELECT)
@@ -195,7 +204,72 @@ export async function salirConPedido(token: string, pedidoId: string): Promise<R
   const { cadete, pedido } = await pedidoDelCadete(admin, token, pedidoId);
   if (!cadete) return { ok: false, mensaje: 'Link inválido' };
   if (!pedido || pedido.cadete_id !== cadete.id) return { ok: false, mensaje: 'Ese pedido no está asignado a vos' };
-  return cambiarEstadoPedido(admin, pedidoId, 'en_camino', { cadeteId: cadete.id, detalle: `Salió ${cadete.nombre}` });
+  if (pedido.estado !== 'listo') return { ok: false, mensaje: 'Ese pedido ya salió o no está listo' };
+  // Pasa por el viaje: si ya llevás otros, se suma y se reordena el recorrido
+  const r = await armarViaje(admin, cadete.id, [pedidoId], { despachar: true, detalle: `Salió ${cadete.nombre}` });
+  return r.ok ? { ok: true } : r;
+}
+
+/**
+ * Sale con varios pedidos a la vez: los propios que estén listos y los libres
+ * que elija. Los libres se reservan primero de forma atómica (si otro cadete
+ * tomó alguno en el mismo instante, se avisa y no sale con ese).
+ */
+export async function salirConVarios(token: string, pedidoIds: string[]): Promise<Res & { tomados?: number }> {
+  const admin = createAdminClient();
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  const ids = Array.from(new Set((Array.isArray(pedidoIds) ? pedidoIds : []).filter((x) => typeof x === 'string'))).slice(0, 12);
+  if (ids.length === 0) return { ok: false, mensaje: 'Elegí al menos un pedido' };
+
+  const { data: pedidos } = await admin.from('tienda_pedidos').select('id, numero, estado, cadete_id, tipo_entrega').in('id', ids);
+  const validos: string[] = [];
+  const perdidos: number[] = [];
+  for (const p of pedidos || []) {
+    if (p.tipo_entrega !== 'delivery' || p.estado !== 'listo') {
+      perdidos.push(p.numero);
+      continue;
+    }
+    if (p.cadete_id === cadete.id) {
+      validos.push(p.id);
+      continue;
+    }
+    if (p.cadete_id) {
+      perdidos.push(p.numero);
+      continue;
+    }
+    // Libre: reserva atómica
+    const { data: tomado } = await admin
+      .from('tienda_pedidos')
+      .update({ cadete_id: cadete.id, updated_at: new Date().toISOString() })
+      .eq('id', p.id)
+      .eq('estado', 'listo')
+      .is('cadete_id', null)
+      .select('id');
+    if (tomado?.length) validos.push(p.id);
+    else perdidos.push(p.numero);
+  }
+  if (validos.length === 0) return { ok: false, mensaje: 'Esos pedidos ya no están disponibles' };
+
+  const r = await armarViaje(admin, cadete.id, validos, { despachar: true, detalle: `Salió ${cadete.nombre}` });
+  if (!r.ok) return r;
+  if (perdidos.length) {
+    return { ok: false, mensaje: `Saliste con ${validos.length}. No se pudo con ${perdidos.map((n) => `#${n}`).join(', ')} (lo tomó otro o ya no está listo).` };
+  }
+  return { ok: true, tomados: validos.length };
+}
+
+/** Reordena las paradas pendientes desde donde está el cadete ahora. */
+export async function recalcularRuta(token: string): Promise<Res> {
+  const admin = createAdminClient();
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  try {
+    await reordenarPendientes(admin, cadete.id);
+    return { ok: true };
+  } catch {
+    return { ok: false, mensaje: 'No se pudo recalcular. Probá de nuevo en un momento.' };
+  }
 }
 
 export async function marcarEntregado(token: string, pedidoId: string): Promise<Res> {

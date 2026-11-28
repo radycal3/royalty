@@ -72,7 +72,12 @@ export default async function ImprimirPedido({
           </p>
         )}
         {ticket && <p>Tel: {p.cliente_telefono.replace(/^549/, '')}</p>}
-        {p.cadete_nombre && <p>Cadete: {p.cadete_nombre}</p>}
+        {p.cadete_nombre && (
+          <p>
+            Cadete: {p.cadete_nombre}
+            {p.orden_ruta ? ` · parada ${p.orden_ruta}` : ''}
+          </p>
+        )}
         <div className="my-2 border-t border-dashed border-black" />
 
         {p.items.map((it) => (
