@@ -31,6 +31,33 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+// "Las más pedidas": unidades vendidas de verdad en los últimos 45 días (ventas
+// del sistema, incluye lo histórico de Pedix). Cacheado 1 hora en memoria.
+let cacheTop: { t: number; v: Record<string, number> } | null = null;
+async function masPedidas(admin: ReturnType<typeof createAdminClient>): Promise<Record<string, number>> {
+  if (cacheTop && Date.now() - cacheTop.t < 60 * 60 * 1000) return cacheTop.v;
+  try {
+    const desde = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
+    const [{ data: lineas }, { data: prods }] = await Promise.all([
+      admin.from('pedidos_lineas').select('producto_id, cantidad, pedidos!inner(fecha)').gte('pedidos.fecha', desde).limit(20000),
+      admin.from('tienda_productos').select('id, producto_id').eq('activo', true).not('producto_id', 'is', null),
+    ]);
+    const porSistema = new Map<string, number>();
+    for (const l of (lineas || []) as { producto_id: string | null; cantidad: number }[]) {
+      if (l.producto_id) porSistema.set(l.producto_id, (porSistema.get(l.producto_id) || 0) + Number(l.cantidad || 0));
+    }
+    const v: Record<string, number> = {};
+    for (const p of prods || []) {
+      const u = porSistema.get(p.producto_id as string);
+      if (u) v[p.id] = u;
+    }
+    cacheTop = { t: Date.now(), v };
+    return v;
+  } catch {
+    return {};
+  }
+}
+
 async function esAdmin(): Promise<boolean> {
   try {
     const supabase = await createClient();
@@ -51,16 +78,17 @@ export default async function PedirPage({ searchParams }: { searchParams: Promis
 
   try {
     const prueba = await esTokenPrueba(admin, tokenPrueba);
-    const [config, zonas, catalogo, promos] = await Promise.all([
+    const [config, zonas, catalogo, promos, vendidas] = await Promise.all([
       cargarConfig(admin),
       cargarZonas(admin),
       cargarCatalogo(admin, mostrador),
       cargarPromociones(admin),
+      masPedidas(admin),
     ]);
     return (
       <>
         {config.facebook_pixel && !mostrador && !prueba && <PixelMeta id={config.facebook_pixel} />}
-        <Tienda config={config} zonas={zonas} categorias={catalogo.categorias} mostrador={mostrador} promos={promos} prueba={prueba ? tokenPrueba : null} />
+        <Tienda config={config} zonas={zonas} categorias={catalogo.categorias} mostrador={mostrador} promos={promos} prueba={prueba ? tokenPrueba : null} vendidas={vendidas} />
       </>
     );
   } catch {
@@ -68,7 +96,7 @@ export default async function PedirPage({ searchParams }: { searchParams: Promis
       <div className="flex min-h-dvh items-center justify-center bg-ink px-6 text-center">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/carta/logo-royalty.jpg" alt="Royalty Burgers" className="mx-auto mb-4 w-40 mix-blend-lighten" />
+          <img src="/carta/logo-royalty.png" alt="Royalty Burgers" className="mx-auto mb-4 w-28" />
           <p className="font-display text-3xl text-white">Volvemos en un ratito</p>
           <p className="mt-2 text-sm text-white/60">No pudimos cargar la carta. Probá de nuevo en unos minutos.</p>
         </div>

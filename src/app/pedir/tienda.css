@@ -98,15 +98,31 @@
   100% { transform: translateX(220%) skewX(-18deg); }
 }
 .rb-logo-brillo {
-  -webkit-mask-image: url('/carta/logo-royalty.jpg');
-  mask-image: url('/carta/logo-royalty.jpg');
+  -webkit-mask-image: url('/carta/logo-royalty.png');
+  mask-image: url('/carta/logo-royalty.png');
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
   -webkit-mask-position: center;
   mask-position: center;
-  mask-mode: luminance;
+}
+
+/* Logo: flota suave y respira un halo dorado (solo transform / filter) */
+@keyframes rb-flotar {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-0.6deg); }
+  50% { transform: translate3d(0, -7px, 0) rotate(0.6deg); }
+}
+@keyframes rb-resplandor {
+  0%, 100% { filter: drop-shadow(0 14px 22px rgb(0 0 0 / 0.65)) drop-shadow(0 0 10px rgb(226 192 107 / 0.25)); }
+  50% { filter: drop-shadow(0 18px 26px rgb(0 0 0 / 0.7)) drop-shadow(0 0 22px rgb(226 192 107 / 0.5)); }
+}
+.rb-logo-flota {
+  animation: rb-flotar 6s ease-in-out 1s infinite;
+  will-change: transform;
+}
+.rb-logo-flota > img {
+  animation: rb-resplandor 6s ease-in-out 1s infinite;
 }
 .rb-logo-brillo > span {
   position: absolute;
@@ -262,6 +278,8 @@
   .rb-pulso-oro,
   .rb-corona,
   .rb-respirar,
+  .rb-logo-flota,
+  .rb-logo-flota > img,
   .rb-sello-camino,
   .rb-sello-in,
   .rb-regalo-listo {

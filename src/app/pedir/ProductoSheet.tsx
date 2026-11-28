@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Info, Minus, Plus } from 'lucide-react';
+import { Check, Flame, Info, Minus, Plus } from 'lucide-react';
+import { tamanoDe } from './conversion';
 import Sheet from './Sheet';
 import { avisoStock, calcularLinea, describirCondiciones, descuentoPct, etiquetaPromo, formatPesos, precioBase, precioDesde, productoAgotado, promosDeProducto } from '@/lib/tienda/calculo';
 import type { Opcion, ProductoTienda, Promocion, Seleccion } from '@/lib/tienda/tipos';
@@ -67,6 +68,8 @@ export default function ProductoSheet({
   inicial,
   umbralStock = 5,
   promos = [],
+  familia,
+  onCambiarProducto,
 }: {
   producto: ProductoTienda | null;
   onCerrar: () => void;
@@ -75,6 +78,9 @@ export default function ProductoSheet({
   inicial?: { selecciones: Seleccion[]; cantidad: number; nota?: string; presentacion_id?: string };
   umbralStock?: number;
   promos?: Promocion[];
+  /** la misma burger en Simple / Doble / Triple */
+  familia?: ProductoTienda[];
+  onCambiarProducto?: (p: ProductoTienda) => void;
 }) {
   const [sel, setSel] = useState<Record<string, number>>({});
   const [presentacionId, setPresentacionId] = useState<string | null>(null);
@@ -179,7 +185,7 @@ export default function ProductoSheet({
       }
     >
       {fotos.length > 0 ? (
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-sunken sm:aspect-[16/10]">
+        <div className="relative aspect-square max-h-[56vh] w-full overflow-hidden bg-surface-sunken sm:aspect-[4/3]">
           <div
             className="flex h-full w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             onScroll={(e) => {
@@ -188,12 +194,22 @@ export default function ProductoSheet({
             }}
           >
             {fotos.map((src, i) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img key={src + i} src={src} alt={i === 0 ? producto.nombre : `${producto.nombre} — foto ${i + 1}`} decoding="async" className="h-full w-full shrink-0 snap-center object-cover" />
+              // La burger entera (sin recortes) sobre un fondo de la misma foto desenfocada
+              <div key={src + i} className="relative h-full w-full shrink-0 snap-center overflow-hidden">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src} alt="" aria-hidden decoding="async" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-55 blur-2xl" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={src}
+                  alt={i === 0 ? producto.nombre : `${producto.nombre} — foto ${i + 1}`}
+                  decoding="async"
+                  className="relative h-full w-full object-contain drop-shadow-[0_18px_30px_rgb(0_0_0/0.55)]"
+                />
+              </div>
             ))}
           </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-b from-transparent via-surface/60 to-surface" aria-hidden />
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/50 to-transparent" aria-hidden />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-surface" aria-hidden />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/40 to-transparent" aria-hidden />
           {fotos.length > 1 && (
             <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center gap-1.5" aria-hidden>
               {fotos.map((_, i) => (
@@ -242,6 +258,54 @@ export default function ProductoSheet({
           )}
         </div>
         {aviso && <p className="mt-2 text-sm font-semibold text-warning">{aviso}</p>}
+
+        {/* Tamaño: Simple / Doble / Triple con la diferencia de precio a la vista */}
+        {familia && familia.length > 1 && onCambiarProducto && (() => {
+          const actual = precioDesde(producto).precio;
+          const idx = familia.findIndex((x) => x.id === producto.id);
+          const sig = familia[idx + 1];
+          const dif = sig ? precioDesde(sig).precio - actual : 0;
+          return (
+            <div className="mt-4">
+              <div className="grid gap-1.5 rounded-2xl bg-surface-alt p-1" style={{ gridTemplateColumns: `repeat(${familia.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label="Tamaño">
+                {familia.map((f) => {
+                  const sel = f.id === producto.id;
+                  const d = precioDesde(f).precio - actual;
+                  const agot = productoAgotado(f);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={sel}
+                      disabled={agot}
+                      onClick={() => !sel && onCambiarProducto(f)}
+                      className={`flex flex-col items-center rounded-xl px-2 py-2 transition-all disabled:opacity-40 ${sel ? 'rb-oro' : 'text-text-secondary hover:text-text-primary'}`}
+                    >
+                      <span className="text-sm font-bold">{tamanoDe(f)}</span>
+                      <span className={`text-[11px] tabular-nums ${sel ? 'opacity-80' : 'text-text-muted'}`}>
+                        {sel ? formatPesos(actual) : agot ? 'Sin stock' : `${d > 0 ? '+' : '−'}${formatPesos(Math.abs(d))}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {sig && dif > 0 && !productoAgotado(sig) && (
+                <button
+                  type="button"
+                  onClick={() => onCambiarProducto(sig)}
+                  className="mt-2 flex w-full items-center gap-2 rounded-xl border border-gold/30 bg-gold/[0.07] px-3 py-2 text-left text-[13px] text-text-secondary transition-colors hover:border-gold/60"
+                >
+                  <Flame className="h-4 w-4 shrink-0 text-gold" />
+                  <span>
+                    ¿Con hambre de rey? Pasala a <strong className="text-text-primary">{tamanoDe(sig)}</strong> por solo{' '}
+                    <strong className="text-gold-light">{formatPesos(dif)}</strong> más.
+                  </span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
         {producto.descripcion && <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-text-secondary">{producto.descripcion}</p>}
         {condiciones && (
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-alt px-3 py-2 text-[13px] text-text-secondary">
@@ -295,11 +359,20 @@ export default function ProductoSheet({
           </fieldset>
         )}
 
-        {producto.opciones.map((o) => {
+        {producto.opciones.map((o, idx) => {
           const n = contar(o);
           const falta = intento && n < o.min_sel;
+          const primerExtra = o.tipo === 'extra' && o.min_sel === 0 && producto.opciones.findIndex((x) => x.tipo === 'extra' && x.min_sel === 0) === idx;
           return (
             <fieldset key={o.id} className="mt-6">
+              {primerExtra && (
+                <div className="mb-3 flex items-center gap-2 rounded-2xl border border-gold/25 bg-gradient-to-r from-gold/[0.12] to-transparent px-3 py-2.5">
+                  <Flame className="h-4 w-4 shrink-0 text-gold" />
+                  <p className="text-[13px] leading-snug text-text-secondary">
+                    <strong className="text-text-primary">Completá tu combo.</strong> Sumá bebida o nuggets acá y te llega todo junto.
+                  </p>
+                </div>
+              )}
               <legend className="mb-2 flex w-full items-center justify-between gap-2">
                 <span>
                   <span className="block text-[15px] font-semibold text-text-primary">{o.nombre}</span>

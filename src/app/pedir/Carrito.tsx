@@ -1,6 +1,8 @@
 'use client';
 
-import { ShoppingBag, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRight, Banknote, Gift, Navigation, Plus, ShoppingBag, Sparkles, Timer, Trash2 } from 'lucide-react';
+import type { SellosPublicos } from './actions';
+import { nombreCorto } from './conversion';
 import Sheet from './Sheet';
 import { Stepper } from './ProductoSheet';
 import { calcularLinea, calcularPromos, formatPesos, lineasParaPromos } from '@/lib/tienda/calculo';
@@ -18,6 +20,11 @@ export default function Carrito({
   minimo,
   puedePedir,
   promos = [],
+  sugeridos = [],
+  onSumar,
+  sellos = null,
+  demora,
+  pagoEfectivo = false,
 }: {
   abierto: boolean;
   onCerrar: () => void;
@@ -30,6 +37,12 @@ export default function Carrito({
   minimo: number;
   puedePedir: boolean;
   promos?: Promocion[];
+  /** acompañamientos que no están en el pedido (para sumar con un toque) */
+  sugeridos?: ProductoTienda[];
+  onSumar?: (p: ProductoTienda) => void;
+  sellos?: SellosPublicos | null;
+  demora?: number;
+  pagoEfectivo?: boolean;
 }) {
   const lineas = items
     .map((it) => {
@@ -53,9 +66,12 @@ export default function Carrito({
         lineas.length > 0 ? (
           <div className="space-y-3">
             {falta > 0 && (
-              <p className="rounded-xl bg-warning-bg px-4 py-2.5 text-sm text-warning">
+              <div className="rounded-xl bg-warning-bg px-4 py-2.5 text-sm text-warning">
                 Te faltan <strong>{formatPesos(falta)}</strong> para el pedido mínimo de {formatPesos(minimo)}.
-              </p>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/30">
+                  <div className="h-full rounded-full bg-warning transition-[width] duration-500" style={{ width: `${Math.min(100, (subtotal / minimo) * 100)}%` }} />
+                </div>
+              </div>
             )}
             <div className="flex items-center justify-between text-[15px]">
               <span className="text-text-secondary">Subtotal</span>
@@ -79,10 +95,29 @@ export default function Carrito({
               type="button"
               disabled={!puedePedir || hayErrores || falta > 0}
               onClick={onContinuar}
-              className="rb-oro flex h-12 w-full items-center justify-center rounded-full text-[15px] font-bold transition-all active:scale-[0.98] disabled:opacity-40"
+              className="rb-oro flex min-h-14 w-full items-center justify-between rounded-full px-6 text-[15px] font-extrabold tracking-wide transition-all active:scale-[0.98] disabled:opacity-40"
             >
-              {puedePedir ? 'Continuar' : 'La tienda está cerrada'}
+              <span className="flex items-center gap-2">
+                {puedePedir ? 'Continuar con mi pedido' : 'La tienda está cerrada'}
+                {puedePedir && <ArrowRight className="h-4 w-4" />}
+              </span>
+              <span className="font-display text-xl font-normal leading-none tabular-nums">{formatPesos(subtotal - ahorro)}</span>
             </button>
+            <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-text-muted">
+              <span className="inline-flex items-center gap-1">
+                <Navigation className="h-3 w-3 text-gold" /> Seguimiento en vivo
+              </span>
+              {demora ? (
+                <span className="inline-flex items-center gap-1">
+                  <Timer className="h-3 w-3 text-gold" /> ~{demora} min
+                </span>
+              ) : null}
+              {pagoEfectivo && (
+                <span className="inline-flex items-center gap-1">
+                  <Banknote className="h-3 w-3 text-gold" /> Pagás al recibir
+                </span>
+              )}
+            </p>
           </div>
         ) : undefined
       }
@@ -135,6 +170,56 @@ export default function Carrito({
             </li>
           ))}
         </ul>
+      )}
+
+      {lineas.length > 0 && sellos?.activo && (
+        <div className="mt-2 flex items-center gap-3 rounded-2xl border border-gold/25 bg-gradient-to-r from-gold/[0.10] to-transparent px-4 py-3">
+          <Gift className="h-5 w-5 shrink-0 text-gold" />
+          <p className="text-[13px] leading-snug text-text-secondary">
+            {sellos.premioDisponible ? (
+              <>
+                <strong className="text-text-primary">¡Tenés una burger doble de regalo!</strong> La elegís en el próximo paso.
+              </>
+            ) : sellos.premioEnCurso ? (
+              <>Tu regalo del Club ya está en camino. Este pedido empieza tu tarjeta nueva.</>
+            ) : (
+              <>
+                Este pedido suma tu <strong className="text-text-primary">sello {Math.min(sellos.sellos + sellos.enCamino + 1, sellos.meta - 1)}</strong> de{' '}
+                {sellos.meta - 1}. Al {sellos.meta}° pedido, burger doble de regalo.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
+      {lineas.length > 0 && sugeridos.length > 0 && onSumar && (
+        <section className="mt-5" aria-label="Sumale algo">
+          <p className="mb-2 text-[13px] font-semibold text-text-primary">¿Le sumás algo?</p>
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {sugeridos.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onSumar(p)}
+                className="group flex w-[9.5rem] shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface-alt text-left transition-colors hover:border-gold/50 active:scale-[0.98]"
+              >
+                <div className="relative h-20 w-full overflow-hidden bg-surface-sunken">
+                  {p.imagen_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.imagen_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  )}
+                  <span className="rb-oro absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full">
+                    <Plus className="h-4 w-4" strokeWidth={2.75} />
+                  </span>
+                </div>
+                <span className="px-2.5 pb-2 pt-1.5">
+                  <span className="block truncate text-[13px] font-semibold text-text-primary">{nombreCorto(p.nombre)}</span>
+                  <span className="text-xs tabular-nums text-gold-light">+ {formatPesos(p.precio_oferta ?? p.precio)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
     </Sheet>
   );

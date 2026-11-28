@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Clock, Instagram, MapPin, Megaphone, ShoppingBag, Timer, X } from 'lucide-react';
+import { ArrowRight, Banknote, ChevronDown, Clock, Instagram, MapPin, Megaphone, Navigation, Plus, ShoppingBag, Timer, X } from 'lucide-react';
 import { CrownMark } from '@/components/layout/Brand';
 import ProductoSheet from './ProductoSheet';
 import Carrito from './Carrito';
 import Checkout from './Checkout';
 import TarjetaSellos from './TarjetaSellos';
 import { consultarSellos, type SellosPublicos } from './actions';
+import { esRapido, familiaDe, nombreCorto, sugerencias, tamanoDe } from './conversion';
 import { desactivarMedicion, medir } from './tracking';
 import {
   avisoStock,
@@ -30,7 +31,25 @@ import type { CategoriaTienda, ItemCarrito, ProductoTienda, Promocion, Seleccion
 
 const CLAVE_CARRITO = 'rb_carrito_v1';
 
-function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; onAbrir: () => void; promos: Promocion[]; umbral: number }) {
+function TarjetaProducto({
+  p,
+  onAbrir,
+  onRapido,
+  promos,
+  umbral,
+  ranking,
+  otrosTamanos,
+}: {
+  p: ProductoTienda;
+  onAbrir: () => void;
+  /** suma directo al pedido (productos sin opciones obligatorias) */
+  onRapido?: () => void;
+  promos: Promocion[];
+  umbral: number;
+  /** puesto en "las más pedidas" (1..3) según ventas reales */
+  ranking?: number | null;
+  otrosTamanos?: string[];
+}) {
   const d = precioDesde(p);
   const pct = d.precio < d.original ? Math.round((1 - d.precio / d.original) * 100) : null;
   const agotado = productoAgotado(p);
@@ -38,18 +57,23 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
   const stockTotal = p.presentaciones.length ? null : p.stock;
   const aviso = agotado ? null : avisoStock(stockTotal, umbral);
   const condiciones = describirCondiciones(p);
-  const cinta = badges[0] ?? p.etiqueta;
+  const cinta = badges.length ? 'Promo' : ranking ? `#${ranking}` : p.etiqueta ? 'Top' : null;
   return (
-    <button
-      type="button"
-      onClick={onAbrir}
-      className={`group relative flex w-full gap-4 overflow-hidden rounded-[26px] border border-border bg-gradient-to-br from-[#1b160f] via-surface to-[#100d09] p-3 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-0.5 hover:border-gold/40 hover:shadow-[var(--shadow-card-hover)] active:scale-[0.99] ${
-        agotado ? 'opacity-55' : ''
-      }`}
+    <div
+      className={`group relative flex w-full gap-4 overflow-hidden rounded-[26px] border bg-gradient-to-br from-[#1b160f] via-surface to-[#100d09] p-3 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-0.5 hover:border-gold/40 hover:shadow-[var(--shadow-card-hover)] ${
+        ranking ? 'border-gold/30' : 'border-border'
+      } ${agotado ? 'opacity-55' : ''}`}
     >
-      <div className="flex min-w-0 flex-1 flex-col py-1 pl-1">
-        {(p.etiqueta || badges.length > 0) && (
+      {/* Toda la tarjeta abre el detalle; el "+" va por encima */}
+      <button type="button" onClick={onAbrir} aria-label={`Ver ${p.nombre}`} className="absolute inset-0 z-[1] rounded-[26px] active:bg-white/[0.02]" />
+      <div className="pointer-events-none flex min-w-0 flex-1 flex-col py-1 pl-1">
+        {(ranking || p.etiqueta || badges.length > 0) && (
           <div className="mb-1.5 flex flex-wrap gap-1">
+            {ranking && (
+              <span className="w-fit rounded-full bg-gradient-to-r from-[#f3dc9c] to-[#c99a45] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#1a140b]">
+                {ranking === 1 ? '★ La más pedida' : 'Más pedida'}
+              </span>
+            )}
             {p.etiqueta && (
               <span className="w-fit rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-light">{p.etiqueta}</span>
             )}
@@ -60,12 +84,15 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
             ))}
           </div>
         )}
-        <h3 className="text-[15px] font-semibold leading-snug text-text-primary">{p.nombre}</h3>
+        <h3 className="text-[16px] font-semibold leading-snug text-text-primary">{p.nombre}</h3>
         {p.descripcion && <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-text-muted">{p.descripcion}</p>}
         {condiciones && <p className="mt-1 text-[11px] font-medium text-text-muted">Solo {condiciones.replace(/^solo /, '')}</p>}
+        {otrosTamanos && otrosTamanos.length > 0 && (
+          <p className="mt-1.5 text-[11px] font-semibold text-gold/90">También en {otrosTamanos.join(' y ')}</p>
+        )}
         <div className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-2">
           {d.desde && <span className="text-[11px] uppercase tracking-wider text-text-muted">Desde</span>}
-          <span className="font-display text-[22px] leading-none tabular-nums text-gold-light">{formatPesos(d.precio)}</span>
+          <span className="font-display text-[24px] leading-none tabular-nums text-gold-light">{formatPesos(d.precio)}</span>
           {pct && (
             <>
               <span className="text-xs text-text-muted line-through tabular-nums">{formatPesos(d.original)}</span>
@@ -76,12 +103,12 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
           {aviso && <span className="text-xs font-semibold text-warning">{aviso}</span>}
         </div>
       </div>
-      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-[20px] bg-surface-sunken ring-1 ring-gold/15 sm:h-32 sm:w-32">
+      <div className="pointer-events-none relative h-32 w-32 shrink-0 overflow-hidden rounded-[20px] bg-surface-sunken ring-1 ring-gold/15 sm:h-36 sm:w-36">
         {p.imagen_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={p.imagen_url}
-            alt={p.nombre}
+            alt=""
             loading="lazy"
             decoding="async"
             className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
@@ -91,19 +118,85 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
             <CrownMark className="h-10 w-10 opacity-40" />
           </div>
         )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
         {cinta && !agotado && (
           <span className="rb-oro pointer-events-none absolute -right-8 top-3 w-28 rotate-45 py-0.5 text-center text-[9px] font-extrabold uppercase tracking-[0.18em]">
-            {badges.length ? 'Promo' : 'Top'}
-          </span>
-        )}
-        {!agotado && (
-          <span className="rb-oro absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full text-xl font-bold leading-none transition-transform duration-300 group-hover:scale-110 group-active:scale-90">
-            +
+            {cinta}
           </span>
         )}
       </div>
-    </button>
+      {!agotado && (
+        <button
+          type="button"
+          onClick={onRapido ?? onAbrir}
+          aria-label={onRapido ? `Sumar ${p.nombre} al pedido` : `Elegir ${p.nombre}`}
+          className="rb-oro absolute bottom-5 right-5 z-[2] flex h-10 w-10 items-center justify-center rounded-full text-xl font-bold leading-none shadow-[0_8px_20px_-6px_rgb(0_0_0/0.8)] transition-transform duration-300 hover:scale-110 active:scale-90 sm:bottom-5 sm:right-5"
+        >
+          <Plus className="h-5 w-5" strokeWidth={2.75} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Carrusel "Las más pedidas" (unidades vendidas reales de los últimos 45 días). */
+function MasPedidas({ productos, onAbrir, onRapido }: { productos: ProductoTienda[]; onAbrir: (p: ProductoTienda) => void; onRapido: (p: ProductoTienda) => void }) {
+  if (productos.length < 3) return null;
+  return (
+    <section className="mx-auto max-w-3xl pt-6" aria-label="Las más pedidas">
+      <div className="flex items-end justify-between px-4">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-gold">Lo que más sale</p>
+          <h2 className="font-display text-[28px] leading-tight text-text-primary">Las más pedidas</h2>
+        </div>
+        <span className="mb-1 text-[11px] text-text-muted">deslizá →</span>
+      </div>
+      <div className="mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {productos.map((p, i) => {
+          const d = precioDesde(p);
+          const rapido = esRapido(p);
+          return (
+            <div key={p.id} className="rb-subir relative w-[68%] max-w-[250px] shrink-0 snap-start" style={{ animationDelay: `${120 + i * 70}ms` }}>
+              <button
+                type="button"
+                onClick={() => onAbrir(p)}
+                className="group block w-full overflow-hidden rounded-[24px] border border-gold/25 bg-surface text-left shadow-[var(--shadow-card)] transition-transform active:scale-[0.98]"
+              >
+                <div className="relative aspect-square overflow-hidden bg-surface-sunken">
+                  {p.imagen_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.imagen_url} alt="" loading={i < 2 ? 'eager' : 'lazy'} decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                  ) : (
+                    <div className="flex h-full items-center justify-center">
+                      <CrownMark className="h-12 w-12 opacity-40" />
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0d0b08] via-[#0d0b08]/10 to-transparent" />
+                  <span className="absolute left-3 top-3 flex h-8 min-w-8 items-center justify-center rounded-full bg-black/60 px-2 font-display text-base text-gold-light ring-1 ring-gold/40 backdrop-blur-md">
+                    #{i + 1}
+                  </span>
+                  <div className="absolute inset-x-3 bottom-3">
+                    <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#f5ecd9] [text-shadow:0_2px_10px_rgb(0_0_0/0.8)]">{p.nombre}</p>
+                    <p className="mt-1 font-display text-[22px] leading-none tabular-nums text-gold-light">
+                      {d.desde && <span className="mr-1 text-[11px] font-sans uppercase tracking-wider text-text-muted">Desde</span>}
+                      {formatPesos(d.precio)}
+                    </p>
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => (rapido ? onRapido(p) : onAbrir(p))}
+                aria-label={`Sumar ${p.nombre}`}
+                className="rb-oro absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center rounded-full shadow-[0_8px_20px_-6px_rgb(0_0_0/0.8)] transition-transform active:scale-90"
+              >
+                <Plus className="h-5 w-5" strokeWidth={2.75} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -136,6 +229,7 @@ export default function Tienda({
   mostrador,
   prueba = null,
   promos = [],
+  vendidas = {},
 }: {
   config: TiendaConfig;
   zonas: Zona[];
@@ -144,8 +238,21 @@ export default function Tienda({
   /** Token del modo prueba (día ficticio) o null */
   prueba?: string | null;
   promos?: Promocion[];
+  /** unidades vendidas por producto (últimos 45 días) */
+  vendidas?: Record<string, number>;
 }) {
   const productos = useMemo(() => new Map(categorias.flatMap((c) => c.productos).map((p) => [p.id, p])), [categorias]);
+  const todos = useMemo(() => categorias.flatMap((c) => c.productos), [categorias]);
+  // Ranking real de ventas: carrusel + insignia "Más pedida" en el top 3
+  const top = useMemo(
+    () =>
+      todos
+        .filter((p) => (vendidas[p.id] || 0) > 0 && !productoAgotado(p) && !/^promo/i.test(p.nombre))
+        .sort((a, b) => (vendidas[b.id] || 0) - (vendidas[a.id] || 0))
+        .slice(0, 6),
+    [todos, vendidas]
+  );
+  const rankingDe = useMemo(() => new Map(top.slice(0, 3).map((p, i) => [p.id, i + 1])), [top]);
   const [items, setItems] = useState<ItemCarrito[]>([]);
   const [cargado, setCargado] = useState(false);
   const [abierta, setAbierta] = useState(true);
@@ -282,6 +389,34 @@ export default function Tienda({
     [editando]
   );
 
+  // Suma con un toque (productos sin opciones obligatorias)
+  const agregarRapido = useCallback(
+    (p: ProductoTienda) => {
+      if (!puedePedir) {
+        setEditando(null);
+        setProductoAbierto(p);
+        return;
+      }
+      const key = claveItem(p.id, [], '', null);
+      setItems((prev) => {
+        const ex = prev.find((x) => x.key === key);
+        if (ex) return prev.map((x) => (x.key === key ? { ...x, cantidad: Math.min(50, x.cantidad + 1) } : x));
+        return [...prev, { key, producto_id: p.id, cantidad: 1, selecciones: [] }];
+      });
+      medir('agregar', { producto_id: p.id, nombre: p.nombre, valor: precioDesde(p).precio });
+      setPulso((n) => n + 1);
+      setAviso(`${nombreCorto(p.nombre)} sumado al pedido`);
+      setTimeout(() => setAviso(null), 1800);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [puedePedir]
+  );
+  const sugeridos = useMemo(() => sugerencias(categorias, items, vendidas), [categorias, items, vendidas]);
+  const abrir = (p: ProductoTienda) => {
+    setEditando(null);
+    setProductoAbierto(p);
+  };
+
   const inicialEdicion = useMemo(
     () => (editando ? { selecciones: editando.selecciones, cantidad: editando.cantidad, nota: editando.nota, presentacion_id: editando.presentacion_id } : undefined),
     [editando]
@@ -313,7 +448,7 @@ export default function Tienda({
           <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-[#0d0b08]" />
         </div>
         {/* Halo dorado detrás del logo */}
-        <div className="rb-halo pointer-events-none absolute left-1/2 top-24 -z-10 h-80 w-80 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgb(217_181_96/0.32)_0%,rgb(217_181_96/0.08)_45%,transparent_70%)] sm:top-28 sm:h-[26rem] sm:w-[26rem]" />
+        <div className="rb-halo pointer-events-none absolute inset-x-0 top-6 -z-10 mx-auto h-64 w-64 rounded-full bg-[radial-gradient(circle,rgb(217_181_96/0.32)_0%,rgb(217_181_96/0.08)_45%,transparent_70%)] sm:top-12 sm:h-[24rem] sm:w-[24rem]" />
 
         <div className="relative mx-auto flex max-w-3xl flex-col items-center px-5 pb-12 pt-7 text-center sm:pb-16 sm:pt-10">
           {(prueba || mostrador) && (
@@ -327,22 +462,26 @@ export default function Tienda({
             </div>
           )}
 
-          {/* Logo grande con barrido de luz */}
-          <div className="rb-subir relative w-[min(76vw,340px)]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/carta/logo-royalty.jpg"
-              alt={config.nombre || 'Royalty Burgers'}
-              fetchPriority="high"
-              decoding="async"
-              className="block aspect-square w-full object-contain mix-blend-lighten"
-            />
-            <div aria-hidden className="rb-logo-brillo pointer-events-none absolute inset-0 overflow-hidden mix-blend-overlay">
-              <span />
+          {/* Logo con barrido de luz, flotando (PNG transparente) */}
+          <div className="rb-subir relative w-[min(44vw,180px)] sm:w-[250px]">
+            <div className="rb-logo-flota relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/carta/logo-royalty.png"
+                alt={config.nombre || 'Royalty Burgers'}
+                width={450}
+                height={531}
+                fetchPriority="high"
+                decoding="async"
+                className="block h-auto w-full"
+              />
+              <div aria-hidden className="rb-logo-brillo pointer-events-none absolute inset-0 overflow-hidden mix-blend-overlay">
+                <span />
+              </div>
             </div>
           </div>
 
-          <p className="rb-subir -mt-2 text-[11px] font-semibold uppercase tracking-[0.42em] text-gold [animation-delay:150ms]">Smash burgers · Rosario</p>
+          <p className="rb-subir mt-5 text-[11px] font-semibold uppercase tracking-[0.42em] text-gold [animation-delay:150ms]">Smash burgers · Rosario</p>
           <h1 className="rb-subir mt-3 max-w-md font-display text-[34px] leading-[1.05] text-[#f5ecd9] [animation-delay:250ms] sm:text-5xl">
             Smash burgers <em className="rb-texto-oro not-italic">dignas de la realeza</em>
           </h1>
@@ -388,7 +527,7 @@ export default function Tienda({
             onClick={verCarta}
             className="rb-oro rb-subir group mt-7 inline-flex min-h-12 items-center gap-2 rounded-full px-7 text-[15px] font-bold tracking-wide transition-transform [animation-delay:500ms] active:scale-[0.97]"
           >
-            Ver la carta <ChevronDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" />
+            {puedePedir ? 'Pedir ahora' : 'Ver la carta'} <ChevronDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" />
           </button>
         </div>
 
@@ -419,6 +558,34 @@ export default function Tienda({
           </div>
         </div>
       )}
+
+      {/* ── Por qué pedir acá (hechos reales del servicio) ───────────── */}
+      {!mostrador && (
+        <div className="mx-auto max-w-3xl px-4 pt-5">
+          <ul className="grid grid-cols-3 gap-2 text-center">
+            <li className="rounded-2xl border border-border bg-surface/70 px-2 py-3">
+              <Navigation className="mx-auto h-4 w-4 text-gold" />
+              <p className="mt-1.5 text-[12px] font-semibold leading-tight text-text-primary">Seguimiento en vivo</p>
+              <p className="text-[11px] leading-tight text-text-muted">mirás la moto en el mapa</p>
+            </li>
+            <li className="rounded-2xl border border-border bg-surface/70 px-2 py-3">
+              <Timer className="mx-auto h-4 w-4 text-gold" />
+              <p className="mt-1.5 text-[12px] font-semibold leading-tight text-text-primary">~{config.demora_min} min</p>
+              <p className="text-[11px] leading-tight text-text-muted">recién hecha, a tu puerta</p>
+            </li>
+            <li className="rounded-2xl border border-border bg-surface/70 px-2 py-3">
+              <Banknote className="mx-auto h-4 w-4 text-gold" />
+              <p className="mt-1.5 text-[12px] font-semibold leading-tight text-text-primary">
+                {config.pago_efectivo ? 'Pagás al recibir' : 'Pago simple'}
+              </p>
+              <p className="text-[11px] leading-tight text-text-muted">{config.pago_transferencia ? 'o por transferencia' : 'sin vueltas'}</p>
+            </li>
+          </ul>
+        </div>
+      )}
+
+      {/* ── Las más pedidas (ventas reales) ───────────────────────────── */}
+      <MasPedidas productos={top} onAbrir={abrir} onRapido={agregarRapido} />
 
       {/* ── Club Royalty ─────────────────────────────────────────────── */}
       {!mostrador && config.sellos_activo && (
@@ -479,10 +646,10 @@ export default function Tienda({
                         p={p}
                         promos={promos}
                         umbral={config.mostrar_stock_desde}
-                        onAbrir={() => {
-                          setEditando(null);
-                          setProductoAbierto(p);
-                        }}
+                        ranking={rankingDe.get(p.id) ?? null}
+                        otrosTamanos={familiaDe(p, todos).filter((x) => x.id !== p.id).map(tamanoDe)}
+                        onAbrir={() => abrir(p)}
+                        onRapido={esRapido(p) ? () => agregarRapido(p) : undefined}
                       />
                     ))}
                   </div>
@@ -533,7 +700,7 @@ export default function Tienda({
             <span className="flex items-center gap-3">
               <span className={`rb-oro flex h-11 min-w-11 items-center justify-center rounded-full px-2 text-base font-extrabold tabular-nums ${pulso ? 'rb-bump' : ''}`}>{cantidad}</span>
               <span className="flex items-center gap-2 text-[15px] font-semibold">
-                <ShoppingBag className="h-4 w-4 text-gold" /> Ver pedido
+                <ShoppingBag className="h-4 w-4 text-gold" /> Ver mi pedido <ArrowRight className="h-4 w-4 text-gold" />
               </span>
             </span>
             <span className="rounded-full bg-white/[0.06] px-4 py-2.5 font-display text-xl leading-none tabular-nums text-gold-light">{formatPesos(total)}</span>
@@ -552,6 +719,8 @@ export default function Tienda({
         inicial={inicialEdicion}
         umbralStock={config.mostrar_stock_desde}
         promos={promos}
+        familia={productoAbierto && !editando ? familiaDe(productoAbierto, todos) : undefined}
+        onCambiarProducto={(p) => setProductoAbierto(p)}
       />
 
       <Carrito
@@ -562,6 +731,11 @@ export default function Tienda({
         minimo={mostrador || prueba ? 0 : config.minimo_compra}
         promos={promos}
         puedePedir={puedePedir}
+        sugeridos={puedePedir ? sugeridos : []}
+        onSumar={agregarRapido}
+        sellos={sellos}
+        demora={config.demora_min}
+        pagoEfectivo={config.pago_efectivo}
         onCantidad={(key, n) => setItems((prev) => prev.map((x) => (x.key === key ? { ...x, cantidad: Math.max(1, Math.min(50, n)) } : x)))}
         onQuitar={(key) => setItems((prev) => prev.filter((x) => x.key !== key))}
         onEditar={(it) => {

@@ -304,6 +304,13 @@ export default function Checkout({
             </span>
             <span className="font-display text-xl font-normal leading-none tabular-nums">{formatPesos(tot.total)}</span>
           </button>
+          {!mostrador && (
+            <p className="text-center text-[11px] leading-snug text-text-muted">
+              {medio === 'mercadopago'
+                ? 'Pagás seguro con MercadoPago y seguís tu pedido en vivo.'
+                : 'No pagás nada ahora: confirmás por WhatsApp y seguís tu pedido en vivo.'}
+            </p>
+          )}
         </div>
       }
     >
