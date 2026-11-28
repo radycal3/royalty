@@ -33,7 +33,7 @@ export type EstadoImpresora = {
 };
 
 const CLAVE = 'rb_impresora_v1';
-const DEFECTO: ConfigImpresora = { tipo: null, ancho: 80, copias: 1, baudios: 9600, tabla: 'pc858', cajon: false, dispositivo: null };
+const DEFECTO: ConfigImpresora = { tipo: null, ancho: 58, copias: 1, baudios: 9600, tabla: 'pc858', cajon: false, dispositivo: null };
 
 const BLE_SERVICIOS = [
   '000018f0-0000-1000-8000-00805f9b34fb',

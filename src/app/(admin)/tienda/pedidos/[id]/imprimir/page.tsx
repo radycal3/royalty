@@ -37,14 +37,14 @@ export default async function ImprimirPedido({
   return (
     <>
       <style>{`
-        #rb-ticket { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #000; }
-        #rb-ticket .rb-ojo { background: #000; color: #fff; border: 2px solid #000; border-radius: 3px; padding: 1px 6px; margin: 2px 0; font-weight: 800; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        #rb-ticket { font-family: Arial, Helvetica, sans-serif; color: #000; width: var(--rb-ancho, 46mm); font-weight: 600; overflow-wrap: anywhere; }
+        #rb-ticket .rb-ojo { background: #000; color: #fff; border: 2px solid #000; border-radius: 3px; padding: 1px 5px; margin: 2px 0; font-weight: 800; text-transform: uppercase; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         @media print {
-          @page { size: 80mm auto; margin: 3mm; }
+          @page { margin: 0; }
           html, body { background: #fff !important; }
           body * { visibility: hidden !important; }
           #rb-ticket, #rb-ticket * { visibility: visible !important; }
-          #rb-ticket { position: absolute; left: 0; top: 0; width: 74mm; margin: 0; padding: 0; box-shadow: none !important; border: 0 !important; }
+          #rb-ticket { position: absolute; left: 0; top: 0; margin: 0; padding: 1mm 1mm 4mm; box-shadow: none !important; border: 0 !important; border-radius: 0 !important; }
           .rb-no-print { display: none !important; }
         }
       `}</style>
@@ -55,10 +55,10 @@ export default async function ImprimirPedido({
           Ver {ticket ? 'comanda' : 'ticket'}
         </a>
       </div>
-      <div id="rb-ticket" className="mx-auto w-[74mm] rounded-lg border border-border bg-white p-3 text-[12px] leading-snug shadow-[var(--shadow-card)]">
+      <div id="rb-ticket" className="mx-auto rounded-lg border border-border bg-white p-2 text-[13px] leading-snug shadow-[var(--shadow-card)]">
         <div className="text-center">
-          <p className="text-[15px] font-bold tracking-[0.2em]">{p.nombreTienda.toUpperCase()}</p>
-          <p className="text-[11px]">{ticket ? 'Comprobante no fiscal' : 'COMANDA'}</p>
+          <p className="text-[14px] font-bold tracking-[0.06em]">{p.nombreTienda.toUpperCase()}</p>
+          <p className="text-[12px]">{ticket ? 'Comprobante no fiscal' : 'COMANDA'}</p>
         </div>
         <div className="my-2 border-t border-dashed border-black" />
         <div className="flex items-baseline justify-between">
@@ -188,7 +188,7 @@ export default async function ImprimirPedido({
                 <>
                   <p className="text-[14px]">COBRAR {formatPesos(p.total)}</p>
                   {p.paga_con && (
-                    <p className="text-[12px]">
+                    <p className="text-[13px]">
                       Paga con {formatPesos(p.paga_con)} · vuelto {formatPesos(p.paga_con - p.total)}
                     </p>
                   )}

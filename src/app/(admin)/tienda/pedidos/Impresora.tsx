@@ -194,8 +194,8 @@ function ModalImpresora({ abierto, onClose, estado }: { abierto: boolean; onClos
               onChange={(e) => cambiar({ ancho: Number(e.target.value) as 58 | 80 })}
               className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
             >
-              <option value={80}>80 mm (48 caracteres)</option>
               <option value={58}>58 mm (32 caracteres)</option>
+              <option value={80}>80 mm (48 caracteres)</option>
             </select>
           </label>
           <label className="text-sm text-text-secondary">
