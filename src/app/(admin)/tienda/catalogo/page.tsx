@@ -12,6 +12,7 @@ import CategoriasTab from './CategoriasTab';
 import PromocionesTab from './PromocionesTab';
 import InventarioTab from './InventarioTab';
 import MasivaTab from './MasivaTab';
+import NovedadesPedix from './NovedadesPedix';
 
 
 export default function CatalogoTiendaPage() {
@@ -56,6 +57,8 @@ export default function CatalogoTiendaPage() {
         title="Catálogo"
         description="Lo que ve el cliente en tu tienda: productos, tamaños, extras, promos y stock. Los cambios se ven al instante; los pedidos ya hechos conservan el precio con el que se compraron."
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          <NovedadesPedix onAplicado={recargar} showToast={show} />
           <Link
             href="/pedir"
             target="_blank"
@@ -63,6 +66,7 @@ export default function CatalogoTiendaPage() {
           >
             <ExternalLink className="h-4 w-4" /> Ver tienda
           </Link>
+          </div>
         }
       />
 

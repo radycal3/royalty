@@ -136,3 +136,52 @@ export async function probarEnvio(lat: number, lng: number): Promise<PruebaEnvio
     pagoCadete: c.zona.viajes * vv,
   };
 }
+
+// ─── Mapa de tarifas por ruta real ────────────────────────────────────────
+// Mide por calles (OSRM table) una grilla de puntos alrededor del local y
+// devuelve cuántos km de ruta hay hasta cada uno. El panel los pinta con el
+// color del tramo: así se ve dónde la línea recta (círculos) cobra de menos.
+
+export type PuntoTarifa = { lat: number; lng: number; km: number };
+
+export async function calcularMapaTarifas(radioKm = 10, pasoKm = 0.6): Promise<{ ok: true; puntos: PuntoTarifa[] } | { ok: false; mensaje: string }> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+  const { data: cfg } = await admin.from('tienda_config').select('lat, lng').eq('id', 1).single();
+  const o = { lat: Number(cfg?.lat), lng: Number(cfg?.lng) };
+  const dLat = pasoKm / 111.32;
+  const dLng = pasoKm / (111.32 * Math.cos((o.lat * Math.PI) / 180));
+  const n = Math.ceil(radioKm / pasoKm);
+  const grilla: { lat: number; lng: number }[] = [];
+  for (let i = -n; i <= n; i++) {
+    for (let j = -n; j <= n; j++) {
+      const p = { lat: o.lat + i * dLat, lng: o.lng + j * dLng };
+      const km = Math.hypot(i * pasoKm, j * pasoKm);
+      if (km <= radioKm && km > 0) grilla.push(p);
+    }
+  }
+  const puntos: PuntoTarifa[] = [];
+  const LOTE = 90; // el servidor público de OSRM acepta ~100 coordenadas por pedido
+  for (let k = 0; k < grilla.length; k += LOTE) {
+    const lote = grilla.slice(k, k + LOTE);
+    const coords = [o, ...lote].map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
+    try {
+      const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?sources=0&annotations=distance`, {
+        headers: { Accept: 'application/json' },
+      });
+      const j = await r.json();
+      if (j?.code !== 'Ok') continue;
+      lote.forEach((p, idx) => {
+        const dist = j.distances?.[0]?.[idx + 1];
+        const snap = j.destinations?.[idx + 1]?.distance ?? 0;
+        // Puntos en el río o lejos de cualquier calle: se omiten
+        if (dist == null || snap > 250) return;
+        puntos.push({ lat: p.lat, lng: p.lng, km: Math.round((dist / 1000) * 100) / 100 });
+      });
+    } catch {
+      /* lote perdido: el mapa queda con menos puntos */
+    }
+  }
+  if (!puntos.length) return { ok: false, mensaje: 'No se pudo medir ahora (el servicio de rutas no respondió). Probá en un rato.' };
+  return { ok: true, puntos };
+}

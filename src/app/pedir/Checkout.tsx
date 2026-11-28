@@ -32,6 +32,8 @@ type DatosCliente = {
   lng: number | null;
   referencia: string;
   tipo: TipoEntrega;
+  edificio?: 'casa' | 'edificio';
+  pisoDepto?: string;
 };
 
 function leerCliente(): Partial<DatosCliente> {
@@ -96,6 +98,8 @@ export default function Checkout({
   const [telefono, setTelefono] = useState('');
   const [dir, setDir] = useState<ValorDireccion>({ direccion: '', lat: null, lng: null });
   const [referencia, setReferencia] = useState('');
+  const [edificio, setEdificio] = useState<'casa' | 'edificio'>('casa');
+  const [pisoDepto, setPisoDepto] = useState('');
   const [medio, setMedio] = useState<MedioPago | null>(medios.length === 1 ? medios[0].key : null);
   const [pagaCon, setPagaCon] = useState('');
   const [nota, setNota] = useState('');
@@ -116,6 +120,8 @@ export default function Checkout({
     if (c.telefono) setTelefono(c.telefono);
     if (c.direccion || c.lat != null) setDir({ direccion: c.direccion || '', lat: c.lat ?? null, lng: c.lng ?? null });
     if (c.referencia) setReferencia(c.referencia);
+    if (c.edificio) setEdificio(c.edificio);
+    if (c.pisoDepto) setPisoDepto(c.pisoDepto);
     if (c.tipo && tiposDisponibles.includes(c.tipo)) setTipo(c.tipo);
     else if (!tiposDisponibles.includes(tipo) && tiposDisponibles[0]) setTipo(tiposDisponibles[0]);
     setError(null);
@@ -184,6 +190,7 @@ export default function Checkout({
   if (!telefonoValido(telefono)) errores.push('Revisá tu WhatsApp (código de área + número, ej. 341 555 1234)');
   if (tipo === 'delivery') {
     if (!dir.direccion.trim()) errores.push('Ingresá tu dirección');
+    if (edificio === 'edificio' && !pisoDepto.trim()) errores.push('Contanos piso y depto');
     if (dir.lat == null) errores.push('Marcá tu casa en el mapa');
     else if (cotizando) errores.push('Estamos calculando el envío…');
     else if (!zona) errores.push(cot && !cot.ok ? cot.mensaje : 'Tu dirección está fuera de la zona de delivery');
@@ -204,7 +211,7 @@ export default function Checkout({
     try {
       localStorage.setItem(
         CLAVE_CLIENTE,
-        JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo } satisfies DatosCliente)
+        JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo, edificio, pisoDepto } satisfies DatosCliente)
       );
     } catch {
       /* modo privado: no se recuerdan los datos */
@@ -215,7 +222,8 @@ export default function Checkout({
       cliente_nombre: nombre,
       cliente_telefono: telefono,
       direccion: tipo === 'delivery' ? dir.direccion : undefined,
-      referencia: referencia || undefined,
+      // El cadete ve todo junto: tipo de vivienda, piso/depto y referencias
+      referencia: [edificio === 'edificio' ? `Edificio · ${pisoDepto.trim()}` : '', referencia.trim()].filter(Boolean).join(' · ') || undefined,
       lat: tipo === 'delivery' ? dir.lat : null,
       lng: tipo === 'delivery' ? dir.lng : null,
       medio_pago: medio,
@@ -336,11 +344,37 @@ export default function Checkout({
           <section className="space-y-4">
             <h3 className="font-display text-xl text-text-primary">¿Dónde te lo llevamos?</h3>
             <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} valor={dir} onChange={setDir} cotizacion={cot} cotizando={cotizando} />
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de vivienda">
+              {(
+                [
+                  ['casa', 'Casa'],
+                  ['edificio', 'Edificio / depto'],
+                ] as const
+              ).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={edificio === k}
+                  onClick={() => setEdificio(k)}
+                  className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                    edificio === k ? 'border-ink bg-ink text-white' : 'border-border bg-surface text-text-primary hover:border-gold'
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            {edificio === 'edificio' && (
+              <Campo label="Piso y depto">
+                <input value={pisoDepto} onChange={(e) => setPisoDepto(e.target.value.slice(0, 40))} placeholder="Ej: 4° B · Torre 2" className={inputCls} />
+              </Campo>
+            )}
             <Campo label="Referencias (opcional)">
               <input
                 value={referencia}
                 onChange={(e) => setReferencia(e.target.value.slice(0, 200))}
-                placeholder="Piso, depto, timbre, portón negro…"
+                placeholder="Timbre, portón negro, entre calles…"
                 className={inputCls}
               />
             </Campo>

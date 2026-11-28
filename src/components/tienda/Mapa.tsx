@@ -39,6 +39,7 @@ export type CirculoMapa = {
   radioKm: number;
   color: string;
   etiqueta?: string;
+  relleno?: number; // opacidad del relleno (0-1); si viene, se dibuja sin borde (mapas de calor)
 };
 
 type Props = {
@@ -215,9 +216,9 @@ export default function Mapa({
       L.circle([c.lat, c.lng], {
         radius: c.radioKm * 1000,
         color: c.color,
-        weight: 2,
+        weight: c.relleno != null ? 0 : 2,
         fillColor: c.color,
-        fillOpacity: 0.08,
+        fillOpacity: c.relleno ?? 0.08,
       })
         .bindTooltip(c.etiqueta || '', { sticky: true })
         .addTo(capa);

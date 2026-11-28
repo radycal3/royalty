@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Loader2, MapPin, Plus, Route, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, PageHeader, Skeleton, useToast } from '@/components/ui';
-import { formatPesos } from '@/lib/tienda/calculo';
-import { guardarTramos, obtenerEnvios, probarEnvio } from './actions';
+import { distanciaKm, formatPesos } from '@/lib/tienda/calculo';
+import { calcularMapaTarifas, guardarTramos, obtenerEnvios, probarEnvio, type PuntoTarifa } from './actions';
 import { SIN_LIMITE, type DatosEnvios, type PruebaEnvio } from './tipos';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), { ssr: false, loading: () => <Skeleton className="h-[380px] rounded-2xl" /> });
@@ -44,6 +44,9 @@ export default function EnviosPage() {
   const [prueba, setPrueba] = useState<{ lat: number; lng: number } | null>(null);
   const [resultado, setResultado] = useState<PruebaEnvio | null>(null);
   const [midiendo, setMidiendo] = useState(false);
+  const [puntos, setPuntos] = useState<PuntoTarifa[] | null>(null);
+  const [calculandoMapa, setCalculandoMapa] = useState(false);
+  const [verDiferencias, setVerDiferencias] = useState(false);
 
   const cargar = useCallback(async () => {
     const d = await obtenerEnvios();
@@ -121,6 +124,37 @@ export default function EnviosPage() {
   }
 
   const vv = num(valorViaje) || 0;
+
+  // Tramos vigentes en pantalla (aunque no estén guardados) para pintar el mapa
+  const limites = filas.map((f) => (f.sinLimite ? Infinity : num(f.hasta))).filter((x) => Number.isFinite(x) || x === Infinity);
+  const tramoDe = (km: number) => {
+    const i = limites.findIndex((l) => km <= l);
+    return i === -1 ? limites.length : i;
+  };
+  const TONOS = ['#f1dfa8', '#e2bf68', '#c9a14a', '#9c7a2c', '#6b5219', '#3d2f0e'];
+  const tono = (i: number) => (i >= limites.length ? '#8a8a8a' : TONOS[Math.min(i, TONOS.length - 1)]);
+
+  async function calcularMapa() {
+    setCalculandoMapa(true);
+    try {
+      const r = await calcularMapaTarifas();
+      if (!r.ok) showToast(r.mensaje, 'error');
+      else setPuntos(r.puntos);
+    } finally {
+      setCalculandoMapa(false);
+    }
+  }
+
+  const resumenMapa = useMemo(() => {
+    if (!puntos || !datos) return null;
+    let cobraDeMenos = 0;
+    for (const p of puntos) {
+      const recta = distanciaKm(datos.local, p);
+      if (tramoDe(p.km) > tramoDe(recta)) cobraDeMenos++;
+    }
+    return { total: puntos.length, cobraDeMenos };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [puntos, datos, JSON.stringify(limites)]);
 
   return (
     <div className="space-y-6 pb-28">
@@ -315,6 +349,73 @@ export default function EnviosPage() {
               </div>
             </Card>
           </div>
+          <Card>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                  <Route className="h-4 w-4 text-gold-dark" /> Mapa de tarifas por ruta real
+                </p>
+                <p className="text-xs text-text-muted">
+                  Cada punto es una dirección medida por calles desde el local, pintada según el tramo que le toca. Más oscuro, más caro.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {puntos && (
+                  <label className="flex items-center gap-1.5 text-xs text-text-secondary">
+                    <input type="checkbox" checked={verDiferencias} onChange={(e) => setVerDiferencias(e.target.checked)} className="accent-[var(--color-gold-dark)]" />
+                    Marcar dónde los círculos cobraban de menos
+                  </label>
+                )}
+                <Button variant="secondary" size="sm" onClick={calcularMapa} loading={calculandoMapa}>
+                  {puntos ? 'Recalcular' : 'Calcular mapa'}
+                </Button>
+              </div>
+            </div>
+            {calculandoMapa && !puntos && <p className="mt-3 text-sm text-text-secondary">Midiendo unas 800 direcciones por calles… tarda unos segundos.</p>}
+            {puntos && datos && (
+              <div className="mt-4 space-y-3">
+                <Mapa
+                  centro={datos.local}
+                  zoom={12}
+                  className="h-[440px] w-full"
+                  marcadores={[{ id: 'local', lat: datos.local.lat, lng: datos.local.lng, tipo: 'local', etiqueta: 'Royalty' }]}
+                  circulos={puntos.map((p, i) => {
+                    const t = tramoDe(p.km);
+                    const peor = verDiferencias && t > tramoDe(distanciaKm(datos.local, p));
+                    return {
+                      id: `t${i}`,
+                      lat: p.lat,
+                      lng: p.lng,
+                      radioKm: 0.27,
+                      color: verDiferencias ? (peor ? '#c2312b' : '#d8d2c4') : tono(t),
+                      relleno: verDiferencias ? (peor ? 0.7 : 0.35) : 0.62,
+                      etiqueta: `${fmtKm(p.km)} km por ruta · ${fmtKm(distanciaKm(datos.local, p))} km en línea recta`,
+                    };
+                  })}
+                />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-text-secondary">
+                  {verDiferencias ? (
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-3 w-3 rounded-sm" style={{ background: '#c2312b' }} /> Con círculos se cobraba un tramo más barato que el real
+                    </span>
+                  ) : (
+                    filas.map((f, i) => (
+                      <span key={f.key} className="flex items-center gap-1.5">
+                        <span className="h-3 w-3 rounded-sm" style={{ background: tono(i) }} />
+                        {f.sinLimite ? 'Más lejos' : `Hasta ${f.hasta} km`} · {formatPesos(num(f.costo || '0'))}
+                      </span>
+                    ))
+                  )}
+                </div>
+                {resumenMapa && resumenMapa.cobraDeMenos > 0 && (
+                  <p className="rounded-xl bg-warning-bg px-4 py-2.5 text-sm text-warning">
+                    En <strong>{Math.round((resumenMapa.cobraDeMenos / resumenMapa.total) * 100)}%</strong> de las direcciones medidas, cobrar por círculo (como Pedix) daba un
+                    tramo más barato que la distancia real que maneja el cadete.
+                  </p>
+                )}
+              </div>
+            )}
+          </Card>
         </>
       )}
 
