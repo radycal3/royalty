@@ -1,10 +1,16 @@
 import type { Metadata, Viewport } from 'next';
 import AppCadete from './AppCadete';
 
-export const metadata: Metadata = {
-  title: 'Cadete',
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  return {
+    title: 'Royalty Cadete',
+    robots: { index: false, follow: false },
+    manifest: `/cadete/${encodeURIComponent(token)}/manifest.webmanifest`,
+    appleWebApp: { capable: true, title: 'Royalty', statusBarStyle: 'black-translucent' },
+    icons: { apple: '/icons/cadete-180.png', icon: '/icons/cadete-192.png' },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: '#0d0b09',

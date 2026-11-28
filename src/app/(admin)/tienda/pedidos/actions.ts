@@ -367,6 +367,13 @@ export async function cambiarEstado(
     const { data: c } = await admin.from('equipo').select('id').eq('id', extra.cadeteId).eq('rol', 'cadete').maybeSingle();
     if (!c) return { ok: false, mensaje: 'Cadete inválido' };
   }
+  // Aceptar desde el panel = el cliente ya confirmó (por WhatsApp o por teléfono)
+  if (estado === 'preparando') {
+    const { data: pa } = await admin.from('tienda_pedidos').select('estado, confirmado_at').eq('id', id).maybeSingle();
+    if (pa?.estado === 'nuevo' && !pa.confirmado_at) {
+      await admin.from('tienda_pedidos').update({ confirmado_at: new Date().toISOString(), confirmado_por: 'panel' }).eq('id', id).is('confirmado_at', null);
+    }
+  }
   return cambiarEstadoPedido(admin, id, estado, {
     motivo: extra.motivo,
     cadeteId: extra.cadeteId ?? undefined,

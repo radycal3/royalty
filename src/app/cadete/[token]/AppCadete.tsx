@@ -565,6 +565,9 @@ export default function AppCadete({ token }: { token: string }) {
           </section>
         )}
 
+        {/* Instalar como app (una sola vez, sin viaje en curso) */}
+        {!enCamino && <InstalarApp />}
+
         {/* Mi noche */}
         <section className="rounded-3xl border border-white/[0.08] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-5">
           <h2 className="font-display text-2xl text-white">Mi noche</h2>
@@ -1087,6 +1090,71 @@ function TarjetaMia({
 }
 
 // Instrucciones para mandar la ubicación con el celular bloqueado (Traccar Client)
+function InstalarApp() {
+  const [evento, setEvento] = useState<any>(null);
+  const [visible, setVisible] = useState(false);
+  const [ios, setIos] = useState(false);
+  useEffect(() => {
+    let cerrado = false;
+    try {
+      cerrado = localStorage.getItem('rb-cadete-instalar') === 'no';
+    } catch {
+      /* sin storage */
+    }
+    const instalada = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone;
+    if (cerrado || instalada) return;
+    const esIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    setIos(esIos);
+    if (esIos) setVisible(true);
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setEvento(e);
+      setVisible(true);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  if (!visible) return null;
+  const cerrar = () => {
+    setVisible(false);
+    try {
+      localStorage.setItem('rb-cadete-instalar', 'no');
+    } catch {
+      /* sin storage */
+    }
+  };
+  return (
+    <section className="rounded-3xl border border-[#d9b560]/30 bg-[#d9b560]/10 p-4">
+      <p className="font-semibold text-white">📲 Tené la app en tu pantalla</p>
+      {ios ? (
+        <p className="mt-1 text-sm text-white/70">
+          Tocá <strong className="text-white">Compartir</strong> (el cuadrado con la flecha) y después <strong className="text-white">Agregar a inicio</strong>. Así la abrís
+          con un toque, sin buscar el link.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-white/70">Un toque y queda como una app: la abrís directo, sin buscar el link.</p>
+      )}
+      <div className="mt-3 flex gap-2">
+        {evento && (
+          <button
+            onClick={async () => {
+              evento.prompt();
+              await evento.userChoice?.catch?.(() => null);
+              cerrar();
+            }}
+            className="flex-1 rounded-2xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] py-3 text-sm font-bold text-[#15120e]"
+          >
+            Instalar app
+          </button>
+        )}
+        <button onClick={cerrar} className="rounded-2xl px-4 py-3 text-sm font-semibold text-white/60">
+          {evento ? 'Ahora no' : 'Entendido'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function GpsSegundoPlano({ token }: { token: string }) {
   const [abierto, setAbierto] = useState(false);
   const [copiado, setCopiado] = useState<string | null>(null);

@@ -17,6 +17,7 @@ import {
   claveItem,
   describirCondiciones,
   describirHorario,
+  proximaApertura,
   enPausa,
   estaAbierta,
   etiquetaPromo,
@@ -535,6 +536,7 @@ export default function Tienda({
           )}
           {!abierta && !mostrador && !prueba && !enPausa(config) && (
             <p className="mt-5 max-w-md rounded-2xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white/80 backdrop-blur-md">
+              {proximaApertura(config.horarios) && <span className="mb-1 block font-display text-lg text-gold-light">{proximaApertura(config.horarios)} 👑</span>}
               {config.mensaje_cerrado}
               {config.aceptar_fuera_horario && <span className="mt-1 block text-gold-light">Podés dejar tu pedido igual: lo preparamos apenas abrimos.</span>}
             </p>

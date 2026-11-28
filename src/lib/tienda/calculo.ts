@@ -405,6 +405,24 @@ export function fechaOperativa(now: Date = new Date()): string {
 
 const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
+/** Próxima apertura en texto ("Hoy abrimos a las 19:00", "Abrimos mañana a las 19:00", "Abrimos el viernes a las 19:00"). */
+export function proximaApertura(h: Horarios, now: Date = new Date()): string | null {
+  if (!h?.dias?.length || !h?.turnos?.length) return null;
+  const { dia, minutos } = ahoraAR(now);
+  const inicios = h.turnos.map((t) => t.desde).sort();
+  const NOMBRES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  for (let i = 0; i < 7; i++) {
+    const d = ((dia + i) % 7) as DiaSemana;
+    if (!h.dias.includes(d)) continue;
+    const desde = inicios.find((x) => i > 0 || aMin(x) > minutos);
+    if (!desde) continue;
+    if (i === 0) return `Hoy abrimos a las ${desde}`;
+    if (i === 1) return `Abrimos mañana a las ${desde}`;
+    return `Abrimos el ${NOMBRES[d]} a las ${desde}`;
+  }
+  return null;
+}
+
 export function describirHorario(h: Horarios): string {
   if (!h.dias.length || !h.turnos.length) return 'Sin horario cargado';
   const orden = [1, 2, 3, 4, 5, 6, 0].filter((d) => h.dias.includes(d as DiaSemana));
