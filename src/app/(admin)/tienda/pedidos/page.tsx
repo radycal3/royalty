@@ -5,6 +5,10 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   BellRing,
+  ChefHat,
+  CheckCheck,
+  PackageCheck,
+  GripVertical,
   Bike,
   Check,
   ChevronDown,
@@ -63,6 +67,7 @@ import { ModalArmarViaje, ModalAvisarClientes } from './ArmarViaje';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
+import { avisarSistema, useCampana, usePermisoAvisos, useTickerFondo } from './Campana';
 import PanelEfectivoCadetes, { ConfirmacionCtx, efectivoDelViaje } from './EfectivoCadetes';
 
 
@@ -94,14 +99,35 @@ function minutosDesde(iso: string, ahora: number) {
 
 const MOTIVOS = ['Cliente se arrepintió', 'Sin stock', 'Dirección inválida', 'No se recibió el pago', 'Pedido duplicado', 'Otro'];
 
-type Columna = { key: EstadoPedido; titulo: string; tono: string };
+type Columna = { key: EstadoPedido; titulo: string; sub: string; tono: string; color: string; icon: typeof Check };
+// Cada etapa con su color e ícono propios: se distingue de un vistazo
 const COLUMNAS: Columna[] = [
-  { key: 'nuevo', titulo: 'Nuevos', tono: 'bg-gold' },
-  { key: 'preparando', titulo: 'En preparación', tono: 'bg-warning' },
-  { key: 'listo', titulo: 'Listos', tono: 'bg-positive' },
-  { key: 'en_camino', titulo: 'En camino', tono: 'bg-brand' },
-  { key: 'entregado', titulo: 'Entregados', tono: 'bg-text-muted' },
+  { key: 'nuevo', titulo: 'Nuevos', sub: 'Por aceptar', tono: 'bg-gold', color: '#c9a04a', icon: BellRing },
+  { key: 'preparando', titulo: 'En preparación', sub: 'En la plancha', tono: 'bg-warning', color: '#e07a2e', icon: ChefHat },
+  { key: 'listo', titulo: 'Listos', sub: 'Para despachar', tono: 'bg-positive', color: '#2e9a68', icon: PackageCheck },
+  { key: 'en_camino', titulo: 'En camino', sub: 'Con el cadete', tono: 'bg-brand', color: '#3a76d1', icon: Bike },
+  { key: 'entregado', titulo: 'Entregados', sub: 'Terminados', tono: 'bg-text-muted', color: '#8a8173', icon: CheckCheck },
 ];
+
+const ORDEN_ESTADOS: EstadoPedido[] = ['nuevo', 'preparando', 'listo', 'en_camino', 'entregado'];
+// Volver una etapa atrás (las mismas que permite el servidor)
+const ATRAS: Partial<Record<EstadoPedido, EstadoPedido[]>> = {
+  preparando: ['nuevo'],
+  listo: ['preparando'],
+  en_camino: ['listo'],
+  entregado: ['en_camino', 'listo'],
+};
+
+/** Pasos para llevar un pedido a otra columna arrastrándolo (null = no se puede). */
+function pasosHasta(p: PedidoTablero, destino: EstadoPedido): EstadoPedido[] | null {
+  if (destino === p.estado || p.estado === 'cancelado') return null;
+  if (destino === 'en_camino' && p.tipo_entrega !== 'delivery') return null;
+  const i = ORDEN_ESTADOS.indexOf(p.estado);
+  const j = ORDEN_ESTADOS.indexOf(destino);
+  if (j < i) return ATRAS[p.estado]?.includes(destino) ? [destino] : null;
+  // Hacia adelante: etapa por etapa (en camino solo si es el destino)
+  return ORDEN_ESTADOS.slice(i + 1, j + 1).filter((e) => e !== 'en_camino' || destino === 'en_camino');
+}
 
 function siguiente(p: PedidoTablero): { estado: EstadoPedido; label: string } | null {
   switch (p.estado) {
@@ -134,59 +160,6 @@ function mensajeEstado(p: PedidoTablero, origen: string) {
   return `${textos[p.estado] ?? `Pedido #${p.numero}`}\n${link}`;
 }
 
-// ─── Sonido de pedido nuevo (Web Audio, sin archivos) ────────────────────
-
-function useCampana() {
-  const ctxRef = useRef<AudioContext | null>(null);
-  const [bloqueado, setBloqueado] = useState(false);
-
-  const asegurar = useCallback(() => {
-    if (typeof window === 'undefined') return null;
-    if (!ctxRef.current) {
-      const AC = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AC) return null;
-      ctxRef.current = new AC();
-    }
-    setBloqueado(ctxRef.current.state === 'suspended');
-    return ctxRef.current;
-  }, []);
-
-  const activar = useCallback(async () => {
-    const ctx = asegurar();
-    if (ctx && ctx.state === 'suspended') await ctx.resume().catch(() => {});
-    setBloqueado(ctx?.state === 'suspended');
-  }, [asegurar]);
-
-  const sonar = useCallback(() => {
-    const ctx = asegurar();
-    if (!ctx || ctx.state === 'suspended') return;
-    const t0 = ctx.currentTime;
-    // Tres notas ascendentes, tipo campana
-    [880, 1175, 1568].forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      const t = t0 + i * 0.16;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.6);
-    });
-  }, [asegurar]);
-
-  useEffect(() => {
-    asegurar();
-    const desbloquear = () => activar();
-    window.addEventListener('pointerdown', desbloquear, { once: true });
-    return () => window.removeEventListener('pointerdown', desbloquear);
-  }, [asegurar, activar]);
-
-  return { sonar, activar, bloqueado };
-}
-
 // ─── Página ──────────────────────────────────────────────────────────────
 
 export default function CentroPedidosPage() {
@@ -214,6 +187,10 @@ export default function CentroPedidosPage() {
   const vistos = useRef<Set<string> | null>(null);
   const reqId = useRef(0);
   const { sonar, activar, bloqueado } = useCampana();
+  const { permiso, pedir: pedirAvisos } = usePermisoAvisos();
+  // Arrastrar pedidos entre columnas
+  const [arrastrando, setArrastrando] = useState<PedidoTablero | null>(null);
+  const [sobre, setSobre] = useState<EstadoPedido | null>(null);
 
   const cargar = useCallback(
     async (f: string | null) => {
@@ -233,6 +210,11 @@ export default function CentroPedidosPage() {
             const recien = nuevos.filter((x) => !vistos.current!.has(x));
             if (recien.length) {
               recien.forEach((x) => vistos.current!.add(x));
+              const ps = t.pedidos.filter((p) => recien.includes(p.id));
+              avisarSistema(
+                ps.length === 1 ? `🔔 Pedido nuevo #${ps[0].numero}` : `🔔 ${ps.length} pedidos nuevos`,
+                ps.map((p) => `${p.cliente_nombre} · ${formatPesos(p.total)} · ${p.tipo_entrega === 'retiro' ? 'Retira' : 'Delivery'}`).join('\n')
+              );
               setSinVer((s) => Array.from(new Set([...s, ...recien])));
             }
           }
@@ -247,20 +229,15 @@ export default function CentroPedidosPage() {
     []
   );
 
-  // Carga inicial + polling cada 4s (pausa con la pestaña oculta)
+  // Carga inicial + revisión cada 4s, también con la pestaña en segundo plano
+  // (ticker en un worker: Chrome no lo frena) para que la campana suene igual.
   useEffect(() => {
     cargar(fecha);
-    const tick = () => {
-      if (document.visibilityState === 'visible') cargar(fecha);
-    };
-    const iv = setInterval(tick, 4000);
     const onVis = () => document.visibilityState === 'visible' && cargar(fecha);
     document.addEventListener('visibilitychange', onVis);
-    return () => {
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', onVis);
-    };
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [fecha, cargar]);
+  useTickerFondo(() => cargar(fecha), 4000);
 
   // Reloj para los minutos transcurridos
   useEffect(() => {
@@ -272,7 +249,7 @@ export default function CentroPedidosPage() {
   useEffect(() => {
     if (!sinVer.length || !sonidoOn) return;
     sonar();
-    const iv = setInterval(sonar, 6000);
+    const iv = setInterval(sonar, 7000);
     return () => clearInterval(iv);
   }, [sinVer.length, sonidoOn, sonar]);
 
@@ -391,6 +368,41 @@ export default function CentroPedidosPage() {
     moverConImpresion(p, sig.estado, { cadeteId: cadeteId || p.cadete_id });
   }
 
+  const finArrastre = useCallback(() => {
+    setArrastrando(null);
+    setSobre(null);
+  }, []);
+
+  /** Soltar un pedido en otra columna: recorre las etapas intermedias. */
+  async function soltarEn(p: PedidoTablero, destino: EstadoPedido) {
+    const pasos = pasosHasta(p, destino);
+    if (!pasos) {
+      showToast(
+        destino === 'en_camino' && p.tipo_entrega !== 'delivery'
+          ? 'Es para retirar: no sale con cadete'
+          : `No se puede pasar de “${ESTADOS_LABEL[p.estado]}” a “${ESTADOS_LABEL[destino]}”`,
+        'error'
+      );
+      return;
+    }
+    setSinVer((s) => s.filter((x) => x !== p.id));
+    let actual = p;
+    for (const e of pasos) {
+      if (e === 'en_camino') {
+        if (actual.cadete_id) await despachar(actual.cadete_id, [actual.id]);
+        else {
+          // Sin cadete: se abre "Armar viaje" con este pedido elegido
+          setPreArmar([actual.id]);
+          setArmando(true);
+        }
+        return;
+      }
+      const ok = await moverConImpresion(actual, e, { cadeteId: actual.cadete_id });
+      if (!ok) return;
+      actual = { ...actual, estado: e };
+    }
+  }
+
   /** Despacha uno o varios pedidos con un cadete (orden óptimo) y ofrece avisar. */
   async function despachar(cadeteId: string, ids: string[]): Promise<boolean> {
     const uno = ids.length === 1 ? pedidos.find((x) => x.id === ids[0]) : undefined;
@@ -491,6 +503,30 @@ export default function CentroPedidosPage() {
             >
               {sonidoOn && !bloqueado ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
               {bloqueado ? 'Activar sonido' : sonidoOn ? 'Sonido' : 'Silenciado'}
+            </button>
+            {permiso !== 'granted' && permiso !== 'no-soportado' && (
+              <button
+                onClick={async () => {
+                  await activar();
+                  await pedirAvisos();
+                }}
+                title="Muestra un aviso del sistema y suena aunque Chrome esté minimizado o en otra ventana"
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold ${
+                  permiso === 'denied' ? 'border-negative/30 bg-negative-bg text-negative' : 'animate-pulse border-gold bg-gold-bg text-gold-dark'
+                }`}
+              >
+                <BellRing className="h-4 w-4" />
+                {permiso === 'denied' ? 'Avisos bloqueados en Chrome' : 'Activar avisos en segundo plano'}
+              </button>
+            )}
+            <button
+              onClick={async () => {
+                await activar();
+                sonar();
+              }}
+              className="rounded-xl border border-border bg-surface px-3 py-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
+            >
+              Probar campana
             </button>
             <AutoImpresionConfig />
             <BotonImpresora />
@@ -644,17 +680,71 @@ export default function CentroPedidosPage() {
           <div className="grid min-w-[1100px] grid-cols-5 gap-3">
             {COLUMNAS.map((c) => {
               const lista = porEstado.get(c.key) || [];
+              const Icono = c.icon;
+              const valido = !!arrastrando && !!pasosHasta(arrastrando, c.key);
+              const encima = valido && sobre === c.key;
+              const total = lista.reduce((a, p) => a + p.total, 0);
               return (
-                <section key={c.key} id={`col-${c.key}`} className="flex min-h-[420px] flex-col rounded-2xl border border-border bg-surface-alt/70">
-                  <header className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-                      <span className={`h-2 w-2 rounded-full ${c.tono}`} />
-                      {c.titulo}
+                <section
+                  key={c.key}
+                  id={`col-${c.key}`}
+                  onDragOver={(e) => {
+                    if (!valido) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (sobre !== c.key) setSobre(c.key);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) setSobre((x) => (x === c.key ? null : x));
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const p = arrastrando;
+                    setArrastrando(null);
+                    setSobre(null);
+                    if (p && valido) soltarEn(p, c.key);
+                  }}
+                  style={{
+                    ['--c' as string]: c.color,
+                    background: `linear-gradient(180deg, color-mix(in srgb, ${c.color} ${encima ? 16 : 7}%, transparent) 0%, color-mix(in srgb, ${c.color} 2%, transparent) 220px)`,
+                  }}
+                  className={`relative flex min-h-[460px] flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
+                    encima
+                      ? 'scale-[1.01] border-[var(--c)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--c)_30%,transparent),0_20px_40px_-20px_var(--c)]'
+                      : arrastrando && !valido
+                        ? 'border-border opacity-45'
+                        : 'border-border'
+                  }`}
+                >
+                  <div className="h-1 w-full" style={{ background: `linear-gradient(90deg, ${c.color}, color-mix(in srgb, ${c.color} 40%, transparent))` }} />
+                  <header className="flex items-center gap-3 px-3.5 pb-3 pt-3">
+                    <span
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
+                      style={{ background: `linear-gradient(160deg, color-mix(in srgb, ${c.color} 80%, white), ${c.color})` }}
+                    >
+                      <Icono className="h-[18px] w-[18px]" />
                     </span>
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold tabular-nums text-text-secondary ring-1 ring-border">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-semibold leading-tight text-text-primary">{c.titulo}</span>
+                      <span className="block text-[11px] text-text-muted">
+                        {c.sub}
+                        {lista.length > 0 && c.key !== 'entregado' ? ` · ${formatPesos(total)}` : ''}
+                      </span>
+                    </span>
+                    <span
+                      className={`flex h-8 min-w-8 items-center justify-center rounded-full px-2 font-display text-lg tabular-nums ${
+                        lista.length ? 'text-white' : 'bg-surface text-text-muted ring-1 ring-border'
+                      } ${c.key === 'nuevo' && lista.length && sinVer.length ? 'animate-pulse' : ''}`}
+                      style={lista.length ? { background: c.color } : undefined}
+                    >
                       {lista.length}
                     </span>
                   </header>
+                  {encima && (
+                    <div className="pointer-events-none absolute inset-x-3 top-[68px] z-10 rounded-xl border-2 border-dashed border-[var(--c)] bg-surface/90 py-3 text-center text-xs font-semibold text-[var(--c)] backdrop-blur">
+                      Soltá acá → {c.titulo}
+                    </div>
+                  )}
                   <div className="flex-1 space-y-2.5 p-2.5">
                     {lista.length === 0 ? (
                       <p className="px-2 py-8 text-center text-xs text-text-muted">
@@ -666,8 +756,8 @@ export default function CentroPedidosPage() {
                         viajes={viajes}
                         rutas={rutasViajes}
                         render={(p, extra) => (
+                          <Arrastrable key={p.id} p={p} activo={!seleccionando} onInicio={setArrastrando} onFin={finArrastre} arrastrado={arrastrando?.id === p.id}>
                           <TarjetaPedido
-                            key={p.id}
                             p={p}
                             ahora={ahora}
                             cadetes={tablero.cadetes}
@@ -682,12 +772,13 @@ export default function CentroPedidosPage() {
                             etaMin={extra.etaMin}
                             onCompartir={() => setAvisar([p.id])}
                           />
+                          </Arrastrable>
                         )}
                       />
                     ) : (
                       lista.map((p) => (
+                        <Arrastrable key={p.id} p={p} activo={!seleccionando} onInicio={setArrastrando} onFin={finArrastre} arrastrado={arrastrando?.id === p.id}>
                         <TarjetaPedido
-                          key={p.id}
                           p={p}
                           ahora={ahora}
                           cadetes={tablero.cadetes}
@@ -706,6 +797,7 @@ export default function CentroPedidosPage() {
                           }}
                           onAvanzar={(cad) => avanzar(p, cad)}
                         />
+                        </Arrastrable>
                       ))
                     )}
                   </div>
@@ -857,6 +949,47 @@ export default function CentroPedidosPage() {
 }
 
 // ─── Tarjeta ─────────────────────────────────────────────────────────────
+
+// ─── Tarjeta arrastrable (escritorio): se suelta en otra columna ─────────
+function Arrastrable({
+  p,
+  activo,
+  arrastrado,
+  onInicio,
+  onFin,
+  children,
+}: {
+  p: PedidoTablero;
+  activo: boolean;
+  arrastrado: boolean;
+  onInicio: (p: PedidoTablero) => void;
+  onFin: () => void;
+  children: React.ReactNode;
+}) {
+  const puede = activo && p.estado !== 'cancelado';
+  return (
+    <div
+      draggable={puede}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', p.id);
+        onInicio(p);
+      }}
+      onDragEnd={onFin}
+      className={`group/arr relative transition-all duration-200 ${puede ? 'cursor-grab active:cursor-grabbing' : ''} ${
+        arrastrado ? 'rotate-[1.5deg] scale-[0.97] opacity-40' : ''
+      }`}
+    >
+      {puede && (
+        <GripVertical
+          aria-hidden
+          className="pointer-events-none absolute -left-0.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-text-muted opacity-0 transition-opacity group-hover/arr:opacity-60"
+        />
+      )}
+      {children}
+    </div>
+  );
+}
 
 function BadgePago({ p }: { p: PedidoTablero }) {
   if (p.pagado) return <Badge color="green">Pagado</Badge>;
