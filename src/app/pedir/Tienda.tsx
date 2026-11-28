@@ -140,6 +140,55 @@ function TarjetaProducto({
   );
 }
 
+/** Promo destacada (productos marcados "Destacado" en el catálogo): tarjeta grande arriba de todo. */
+function PromoDestacada({ productos, onAbrir, onRapido }: { productos: ProductoTienda[]; onAbrir: (p: ProductoTienda) => void; onRapido: (p: ProductoTienda) => void }) {
+  if (!productos.length) return null;
+  return (
+    <section className="mx-auto max-w-3xl space-y-3 px-4 pt-6" aria-label="Promo destacada">
+      {productos.map((p) => {
+        const d = precioDesde(p);
+        const ahorro = d.original > d.precio ? Math.round((1 - d.precio / d.original) * 100) : 0;
+        const rapido = esRapido(p);
+        return (
+          <div key={p.id} className="rb-subir relative overflow-hidden rounded-[28px] border border-gold/40 bg-surface shadow-[0_18px_40px_-18px_rgb(201_161_74/0.55)]">
+            <button type="button" onClick={() => onAbrir(p)} className="group block w-full text-left">
+              <div className="relative aspect-[4/3] overflow-hidden bg-surface-sunken sm:aspect-[16/9]">
+                {p.imagen_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.imagen_url} alt="" loading="eager" decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                ) : (
+                  <div className="flex h-full items-center justify-center">
+                    <CrownMark className="h-14 w-14 opacity-40" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0d0b08] via-[#0d0b08]/20 to-transparent" />
+                <span className="absolute left-3 top-3 rounded-full bg-gold px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#15120e] shadow-lg">
+                  ★ Promo{ahorro >= 5 ? ` · ${ahorro}% off` : ''}
+                </span>
+                <div className="absolute inset-x-4 bottom-4 pr-14">
+                  <p className="line-clamp-2 text-[19px] font-semibold leading-snug text-[#f5ecd9] [text-shadow:0_2px_10px_rgb(0_0_0/0.8)]">{p.nombre}</p>
+                  <p className="mt-1.5 flex items-baseline gap-2">
+                    <span className="font-display text-[30px] leading-none tabular-nums text-gold-light">{formatPesos(d.precio)}</span>
+                    {d.original > d.precio && <span className="text-sm tabular-nums text-text-muted line-through">{formatPesos(d.original)}</span>}
+                  </p>
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => (rapido ? onRapido(p) : onAbrir(p))}
+              aria-label={`Sumar ${p.nombre}`}
+              className="rb-oro absolute bottom-4 right-4 flex h-12 w-12 items-center justify-center rounded-full shadow-[0_8px_20px_-6px_rgb(0_0_0/0.8)] transition-transform active:scale-90"
+            >
+              <Plus className="h-6 w-6" strokeWidth={2.75} />
+            </button>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 /** Carrusel "Las más pedidas" (unidades vendidas reales de los últimos 45 días). */
 function MasPedidas({ productos, onAbrir, onRapido }: { productos: ProductoTienda[]; onAbrir: (p: ProductoTienda) => void; onRapido: (p: ProductoTienda) => void }) {
   if (productos.length < 3) return null;
@@ -272,6 +321,7 @@ export default function Tienda({
       })
       .slice(0, 6);
   }, [categorias, todos, vendidas]);
+  const destacados = useMemo(() => todos.filter((p) => p.destacado && !productoAgotado(p)).slice(0, 2), [todos]);
   const rankingDe = useMemo(() => new Map(top.slice(0, 3).map((p, i) => [p.id, i + 1])), [top]);
   const [items, setItems] = useState<ItemCarrito[]>([]);
   const [cargado, setCargado] = useState(false);
@@ -621,6 +671,9 @@ export default function Tienda({
           </ul>
         </div>
       )}
+
+      {/* ── Promo destacada ──────────────────────────────────────────── */}
+      <PromoDestacada productos={destacados} onAbrir={abrir} onRapido={agregarRapido} />
 
       {/* ── Las más pedidas (ventas reales) ───────────────────────────── */}
       <MasPedidas productos={top} onAbrir={abrir} onRapido={agregarRapido} />
