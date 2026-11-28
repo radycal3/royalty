@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import { formatPesos } from '@/lib/tienda/calculo';
 import { obtenerPedidoImprimir } from '../../actions';
 import AutoImprimir from './AutoImprimir';
-import { tieneCambios, textoPago } from '@/lib/impresion/textos';
+import { nombreComanda, precioLinea, textoPago } from '@/lib/impresion/textos';
 
 export const metadata = { title: 'Imprimir pedido', robots: { index: false } };
 
@@ -81,15 +81,11 @@ export default async function ImprimirPedido({
           </p>
         )}
         <div className={ticket ? 'my-2 border-t border-dashed border-black' : 'my-2 border-t-[3px] border-black'} />
-        {!ticket && tieneCambios(p) && (
-          <p className="rb-ojo mb-2 text-center text-[14px] tracking-wide">!! Pedido con cambios !!</p>
-        )}
-
         {p.items.map((it) => (
           <div key={it.id} className="mb-1.5">
             <div className="flex justify-between gap-2">
               <span className={ticket ? 'font-semibold' : 'text-[15px] font-bold'}>
-                {it.cantidad} x {it.nombre}
+                {it.cantidad} x {ticket ? it.nombre : nombreComanda(it.nombre)}
               </span>
               {ticket && <span className="whitespace-nowrap">{formatPesos(it.total)}</span>}
             </div>
@@ -100,6 +96,7 @@ export default async function ImprimirPedido({
               </p>
             ))}
             {it.nota && <p className={ticket ? 'pl-3 italic' : 'rb-ojo text-[15px]'}>» {it.nota}</p>}
+            {!ticket && <p className="text-right text-[14px] font-bold">{precioLinea(it.total, it.cantidad, formatPesos)}</p>}
           </div>
         ))}
 

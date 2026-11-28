@@ -14,3 +14,13 @@ export function tieneCambios(p: ConCambios): boolean {
   return p.items.some((it) => it.opciones.length > 0 || !!it.nota) || !!p.nota || p.campos_extra.length > 0;
 }
 
+
+/** Nombre para la comanda sin el "+ Papas fritas" de los combos (ahorra papel). */
+export function nombreComanda(n: string): string {
+  return n.replace(/\s*\+\s*papas\s+fritas\s*$/i, '').trim() || n;
+}
+
+/** Lo que vale esa línea con sus personalizaciones (para dividir entre amigos). */
+export function precioLinea(total: number, cantidad: number, pesos: (n: number) => string): string {
+  return cantidad > 1 ? `${pesos(total)} (c/u ${pesos(total / cantidad)})` : pesos(total);
+}

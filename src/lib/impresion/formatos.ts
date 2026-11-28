@@ -6,7 +6,7 @@
 
 import { Ticket, envolver, unir } from './escpos';
 import { enviar, leerConfig } from './impresora';
-import { textoPago, tieneCambios } from './textos';
+import { nombreComanda, precioLinea, textoPago } from './textos';
 
 export type PedidoImprimible = {
   numero: number;
@@ -81,12 +81,11 @@ export function comanda(p: PedidoImprimible, tienda = 'Royalty Burgers'): Uint8A
 
   // 2. Pedido
   t.separador('=');
-  if (tieneCambios(p)) t.negrita().barra('!! PEDIDO CON CAMBIOS !!', true).negrita(false);
   for (const it of p.items) {
-    t.negrita().tamano('alto').linea(`${it.cantidad} x ${it.nombre}`);
+    t.negrita().tamano('alto').linea(`${it.cantidad} x ${nombreComanda(it.nombre)}`);
     for (const o of it.opciones) t.barra(`+ ${o.cantidad > 1 ? o.cantidad + ' ' : ''}${o.nombre.toUpperCase()}`);
     if (it.nota) t.barra(`>> ${it.nota.toUpperCase()}`);
-    t.tamano(1).negrita(false);
+    t.tamano(1).alinear('der').linea(precioLinea(it.total, it.cantidad, pesos)).alinear('izq').negrita(false);
   }
   if (p.campos_extra.length || p.nota) {
     t.negrita().tamano('alto');
