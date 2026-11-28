@@ -65,7 +65,7 @@ const DESTINO_HTML = `<div style="width:34px;height:34px;border-radius:999px 999
 const CADETE_HTML = `<div style="width:42px;height:42px;border-radius:999px;background:#c9a14a;border:3px solid #fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(201,161,74,.25),0 6px 16px rgba(0,0,0,.35)"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#15120e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></div>`;
 
 // Moto de reparto vista de costado (mira a la derecha; se espeja si va al oeste).
-const MOTO_SVG = `<svg viewBox="0 0 64 44" width="46" height="32" aria-hidden="true">
+const MOTO_SVG = `<svg viewBox="0 0 64 44" width="60" height="41" aria-hidden="true">
   <ellipse cx="32" cy="41" rx="22" ry="2.6" fill="rgba(0,0,0,.22)"/>
   <circle cx="13" cy="32" r="8" fill="#15120e"/><circle cx="13" cy="32" r="3.2" fill="#d9b560"/>
   <circle cx="51" cy="32" r="8" fill="#15120e"/><circle cx="51" cy="32" r="3.2" fill="#d9b560"/>
@@ -76,7 +76,7 @@ const MOTO_SVG = `<svg viewBox="0 0 64 44" width="46" height="32" aria-hidden="t
 </svg>`;
 function motoHtml(rumbo: number | null | undefined) {
   const oeste = rumbo != null && rumbo > 180 && rumbo < 360;
-  return `<div class="rb-moto" style="position:relative;width:56px;height:48px;display:flex;align-items:center;justify-content:center">
+  return `<div class="rb-moto" style="position:relative;width:70px;height:58px;display:flex;align-items:center;justify-content:center">
     <span style="position:absolute;inset:6px;border-radius:999px;background:rgba(201,161,74,.28);animation:rb-pulso 1.8s ease-out infinite"></span>
     <span class="rb-moto-cuerpo" style="position:relative;display:block;transform:scaleX(${oeste ? -1 : 1});transition:transform .4s;filter:drop-shadow(0 3px 4px rgba(0,0,0,.35))">${MOTO_SVG}</span>
   </div>`;
@@ -96,7 +96,7 @@ function iconoDe(L: typeof Leaflet, m: MarcadorMapa) {
     case 'cadete':
       return L.divIcon({ html: CADETE_HTML, className: '', iconSize: [42, 42], iconAnchor: [21, 21] });
     case 'moto':
-      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [56, 48], iconAnchor: [28, 30] });
+      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [70, 58], iconAnchor: [35, 36] });
     case 'parada': {
       const t = m.resaltar ? 38 : 30;
       return L.divIcon({ html: paradaHtml(m.numero ?? 0, !!m.hecha, !!m.resaltar), className: '', iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
