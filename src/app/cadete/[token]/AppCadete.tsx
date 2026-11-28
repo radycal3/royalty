@@ -193,6 +193,47 @@ function useRutaRecorrido(origen: { lat: number; lng: number } | null, paradas: 
   return { ruta, calculadaAt, etas };
 }
 
+// ─── Aviso sonoro ───────────────────────────────────────────────────────────
+
+let ctxAudio: AudioContext | null = null;
+function desbloquearAudio() {
+  try {
+    if (!ctxAudio) {
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      if (AC) ctxAudio = new AC();
+    }
+    if (ctxAudio?.state === 'suspended') ctxAudio.resume().catch(() => {});
+  } catch {
+    /* sin audio */
+  }
+}
+function avisoPedidoNuevo() {
+  try {
+    navigator.vibrate?.([300, 120, 300, 120, 300]);
+  } catch {
+    /* sin vibración */
+  }
+  try {
+    desbloquearAudio();
+    const ctx = ctxAudio;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.02;
+    [880, 1175, 1568].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + i * 0.16);
+      g.gain.exponentialRampToValueAtTime(0.35, t + i * 0.16 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.35);
+      o.connect(g).connect(ctx.destination);
+      o.start(t + i * 0.16);
+      o.stop(t + i * 0.16 + 0.4);
+    });
+  } catch {
+    /* sin audio */
+  }
+}
+
 // ─── App ─────────────────────────────────────────────────────────────────
 
 export default function AppCadete({ token }: { token: string }) {
@@ -238,6 +279,27 @@ export default function AppCadete({ token }: { token: string }) {
   const origen = posicion ?? (listo && enCamino ? { lat: listo.local.lat, lng: listo.local.lng } : null);
   const { ruta, calculadaAt, etas } = useRutaRecorrido(origen, paradas);
 
+  // Pedido nuevo asignado por el encargado: vibra, suena y avisa (salvo que lo
+  // haya tomado él mismo recién)
+  const vistosMios = useRef<Set<string> | null>(null);
+  const ultimaAccion = useRef(0);
+  useEffect(() => {
+    if (!listo) return;
+    const ids = listo.mios.map((p) => p.id);
+    if (vistosMios.current === null) {
+      vistosMios.current = new Set(ids);
+      return;
+    }
+    const nuevos = listo.mios.filter((p) => !vistosMios.current!.has(p.id));
+    for (const id of ids) vistosMios.current.add(id);
+    if (!nuevos.length || Date.now() - ultimaAccion.current < 10_000) return;
+    avisoPedidoNuevo();
+    setAviso({
+      texto: nuevos.length === 1 ? `🛵 Te asignaron el pedido #${nuevos[0].numero}` : `🛵 Te asignaron ${nuevos.length} pedidos`,
+      tipo: 'ok',
+    });
+  }, [listo]);
+
   // Los pedidos que el encargado te asignó quedan preseleccionados para salir
   useEffect(() => {
     const nuevos = misListos.filter((p) => !vistosListos.current.has(p.id));
@@ -279,6 +341,8 @@ export default function AppCadete({ token }: { token: string }) {
   }
 
   async function accion(id: string, fn: () => Promise<{ ok: boolean; mensaje?: string }>, exito: string) {
+    ultimaAccion.current = Date.now();
+    desbloquearAudio();
     setOcupado(id);
     setConfirmando(null);
     try {
@@ -367,8 +431,6 @@ export default function AppCadete({ token }: { token: string }) {
           </div>
         )}
 
-        {/* GPS en segundo plano */}
-        <GpsSegundoPlano token={token} />
 
         {/* Mi recorrido */}
         {paradas.length > 0 && (
@@ -429,7 +491,7 @@ export default function AppCadete({ token }: { token: string }) {
             Llevás cobrados {formatPesos(noche.efectivoCobrado - noche.entregado)}. Los entregás cuando vuelvas al local.
           </p>
         )}
-        {!enCamino && noche.volviendo && (
+        {!enCamino && noche.volviendo && misListos.length === 0 && seleccion.size === 0 && (
           <div className="rounded-3xl border border-[#d9b560]/35 bg-gradient-to-br from-[#d9b560]/15 to-transparent p-5" role="status">
             <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#e8c873]">
               <CheckCircle2 className="h-4 w-4" /> Recorrido terminado
@@ -574,6 +636,9 @@ export default function AppCadete({ token }: { token: string }) {
             </div>
           )}
         </section>
+
+        {/* Configuración única: GPS con el celular bloqueado */}
+        <GpsSegundoPlano token={token} />
       </main>
 
       {/* Salir con los elegidos */}
@@ -949,7 +1014,9 @@ function TarjetaMia({
           ) : (
             <p className="flex items-baseline justify-between">
               <span className="text-sm text-[#f0a35e]">
-                {p.medio_pago === 'transferencia' ? 'Transferencia — verificar con el local' : 'MercadoPago — pendiente'}
+                {p.medio_pago === 'transferencia'
+                  ? 'Transferencia sin confirmar: pedile el comprobante antes de entregar'
+                  : 'MercadoPago sin confirmar: avisá al local antes de entregar'}
               </span>
               <span className="font-semibold tabular-nums text-white">{formatPesos(p.total)}</span>
             </p>

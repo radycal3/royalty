@@ -193,6 +193,10 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
 
 type Res = { ok: true } | { ok: false; mensaje: string };
 
+async function marcarEnLocal(admin: Admin, cadeteId: string) {
+  await admin.from('equipo').update({ en_local_at: new Date().toISOString() }).eq('id', cadeteId);
+}
+
 /** Un toque al volver: el panel sabe que está disponible para el próximo viaje. */
 export async function llegueAlLocal(token: string): Promise<Res> {
   const admin = createAdminClient();
@@ -226,6 +230,7 @@ export async function tomarPedido(token: string, pedidoId: string): Promise<Res>
   if (error) return { ok: false, mensaje: error.message };
   if (!data?.length) return { ok: false, mensaje: 'Ese pedido ya lo tomó otro cadete' };
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: pedidoId, estado: 'cadete', detalle: `Lo tomó ${cadete.nombre}` });
+  await marcarEnLocal(admin, cadete.id); // si toma un pedido, está en el local
   return { ok: true };
 }
 
@@ -280,6 +285,7 @@ export async function salirConVarios(token: string, pedidoIds: string[]): Promis
     else perdidos.push(p.numero);
   }
   if (validos.length === 0) return { ok: false, mensaje: 'Esos pedidos ya no están disponibles' };
+  await marcarEnLocal(admin, cadete.id); // sale desde el local
 
   const r = await armarViaje(admin, cadete.id, validos, { despachar: true, detalle: `Salió ${cadete.nombre}` });
   if (!r.ok) return r;

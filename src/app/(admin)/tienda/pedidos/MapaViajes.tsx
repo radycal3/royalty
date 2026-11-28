@@ -31,6 +31,8 @@ export type ViajeMapa = {
   nombre: string;
   posicion: { lat: number; lng: number; rumbo: number | null; actualizado_at: string } | null;
   paradas: ParadaMapa[];
+  /** estado del cadete (en el local / volviendo) cuando no lleva pedidos */
+  estado?: 'en_ruta' | 'volviendo' | 'en_local' | 'sin_actividad';
 };
 
 export type RutaViaje = {
@@ -195,7 +197,9 @@ export default function MapaViajes({
                 <span className="font-semibold text-text-primary">{v.nombre}</span>
                 <span>
                   {v.paradas.length === 0
-                    ? 'volviendo al local'
+                    ? v.estado === 'en_local'
+                      ? 'en el local'
+                      : 'volviendo al local'
                     : `${v.paradas.length} parada${v.paradas.length === 1 ? '' : 's'}${r ? ` · termina en ~${minutos(r.etaTotal)} min` : ''}`}
                 </span>
                 {!fresca && v.paradas.length > 0 && <span className="text-warning">· sin GPS (que abra su link)</span>}

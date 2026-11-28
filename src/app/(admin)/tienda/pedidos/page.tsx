@@ -63,7 +63,7 @@ import { ModalExportar } from './ExportarPedidos';
 import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Filtros';
 import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
 import { BotonImpresora, imprimirPedido } from './Impresora';
-import { ModalArmarViaje, ModalAvisarClientes } from './ArmarViaje';
+import { ModalArmarViaje, ModalAvisarClientes, estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
@@ -346,7 +346,7 @@ export default function CentroPedidosPage() {
         .sort((a, b) => (a.orden_ruta ?? 999) - (b.orden_ruta ?? 999) || (a.salio_at || '').localeCompare(b.salio_at || ''))
         .map((p) => ({ id: p.id, numero: p.numero, orden_ruta: p.orden_ruta, cliente_nombre: p.cliente_nombre, direccion: p.direccion, lat: p.lat, lng: p.lng }));
       const fresca = c.posicion && Date.now() - new Date(c.posicion.actualizado_at).getTime() < 10 * 60000;
-      if (paradas.length || fresca) out.push({ cadete_id: c.id, nombre: c.nombre, posicion: c.posicion, paradas });
+      if (paradas.length || fresca) out.push({ cadete_id: c.id, nombre: c.nombre, posicion: c.posicion, paradas, estado: c.estado });
     }
     return out;
   }, [tablero]);
@@ -1166,7 +1166,7 @@ function TarjetaPedido({
           <span className="text-[15px] font-semibold tabular-nums text-text-primary">{formatPesos(p.total)}</span>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <BadgePago p={p} />
+          {p.estado !== 'cancelado' && <BadgePago p={p} />}
           {esperandoOk && (
             <span className="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning" title="Todavía no mandó el WhatsApp de confirmación">
               <Clock className="h-3 w-3" /> Esperando OK
@@ -1209,10 +1209,10 @@ function TarjetaPedido({
               className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs focus:border-gold focus:outline-none"
             >
               <option value="">Elegí cadete…</option>
-              {cadetes.map((c) => (
+              {ordenarCadetes(cadetes).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nombre}
-                  {c.en_camino ? ` (${c.en_camino} en camino)` : ''}
+                  {estadoCadeteTexto(c)}
                 </option>
               ))}
             </select>
@@ -1556,9 +1556,10 @@ function DetallePedido({
                     className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
                   >
                     <option value="">Sin asignar</option>
-                    {cadetes.map((c) => (
+                    {ordenarCadetes(cadetes).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.nombre}
+                        {estadoCadeteTexto(c)}
                       </option>
                     ))}
                   </select>
@@ -1855,7 +1856,8 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
       )}
       {motivo && (
         <input
-          autoFocus={motivo === 'Otro'}
+          key={motivo}
+          autoFocus
           value={otro}
           maxLength={150}
           onChange={(e) => setOtro(e.target.value)}

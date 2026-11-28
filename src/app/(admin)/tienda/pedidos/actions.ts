@@ -996,10 +996,17 @@ export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[
   });
   if (eMov) return { ok: false, mensaje: eMov.message };
 
-  for (const p of peds) {
+  // Si el encargado le recibió la plata, el cadete está en el local
+  await admin.from('equipo').update({ en_local_at: ahora }).eq('id', cadeteId);
+
+  // Lo recibido se reparte por pedido; la diferencia (si faltó o sobró) queda en
+  // el último, así "ya entregó" y la rendición del cadete reflejan lo real.
+  const ordenados = [...peds].sort((a, b) => a.numero - b.numero);
+  for (const [i, p] of ordenados.entries()) {
+    const monto = Number(p.total) + (i === ordenados.length - 1 ? dif : 0);
     await admin
       .from('tienda_pedidos')
-      .update({ efectivo_recibido: Number(p.total), efectivo_recibido_at: ahora, efectivo_recibido_por: usuarioId })
+      .update({ efectivo_recibido: monto, efectivo_recibido_at: ahora, efectivo_recibido_por: usuarioId })
       .eq('id', p.id);
     await admin.from('tienda_pedido_eventos').insert({
       pedido_id: p.id,

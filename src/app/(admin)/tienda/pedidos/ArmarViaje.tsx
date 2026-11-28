@@ -21,10 +21,10 @@ const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
 // Primero los que están en el local, después los que vuelven, los que siguen
 // repartiendo y al final el resto del plantel.
 const PRIORIDAD: Record<CadeteActivo['estado'], number> = { en_local: 0, volviendo: 1, en_ruta: 2, sin_actividad: 3 };
-function ordenarCadetes(cs: CadeteActivo[]) {
+export function ordenarCadetes(cs: CadeteActivo[]) {
   return [...cs].sort((a, b) => PRIORIDAD[a.estado] - PRIORIDAD[b.estado] || a.nombre.localeCompare(b.nombre));
 }
-function estadoCadeteTexto(c: CadeteActivo) {
+export function estadoCadeteTexto(c: CadeteActivo) {
   const hace = c.termino_at ? Math.max(0, Math.round((Date.now() - new Date(c.termino_at).getTime()) / 60000)) : null;
   if (c.estado === 'en_local') return ' · ✓ en el local';
   if (c.estado === 'volviendo') return ` · volviendo${hace != null ? ` (terminó hace ${hace}′)` : ''}`;

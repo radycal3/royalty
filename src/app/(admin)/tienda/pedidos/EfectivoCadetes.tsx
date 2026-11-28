@@ -157,7 +157,10 @@ export default function PanelEfectivoCadetes({
                 : estado === 'en_ruta'
                   ? `${g.nombre} salió de nuevo sin rendir la vuelta anterior: ${formatPesos(g.total)}`
                   : `${g.nombre} terminó su recorrido y vuelve con ${formatPesos(g.total)}`;
-            const valor = montos[g.cadeteId] ?? String(Math.round(g.total));
+            // El monto tipeado vale solo para este grupo de pedidos: si llega una
+            // vuelta nueva, vuelve a proponer el total correcto
+            const claveMonto = `${g.cadeteId}|${g.pedidos.map((p) => p.id).sort().join(',')}`;
+            const valor = montos[claveMonto] ?? String(Math.round(g.total));
             const monto = Number(valor) || 0;
             const dif = monto - g.total;
             return (
@@ -185,7 +188,7 @@ export default function PanelEfectivoCadetes({
                   <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-text-muted">$</span>
                   <input
                     value={valor ? Number(valor).toLocaleString('es-AR') : ''}
-                    onChange={(e) => setMontos((m) => ({ ...m, [g.cadeteId]: e.target.value.replace(/\D/g, '').slice(0, 9) }))}
+                    onChange={(e) => setMontos((m) => ({ ...m, [claveMonto]: e.target.value.replace(/\D/g, '').slice(0, 9) }))}
                     inputMode="numeric"
                     aria-label={`Efectivo recibido de ${g.nombre}`}
                     className="w-32 rounded-lg border border-border bg-surface py-1.5 pl-6 pr-2.5 text-right text-sm tabular-nums focus:border-gold focus:outline-none"

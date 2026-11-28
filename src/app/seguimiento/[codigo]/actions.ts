@@ -137,7 +137,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
         desde = q;
       }
       cadete = {
-        nombre: (eq?.nombre || 'Tu cadete').split(' ')[0],
+        nombre: (eq?.nombre || 'Tu cadete').replace(/^Prueba\s*·\s*/, '').split(' ')[0],
         ...c,
         rumbo: pos.rumbo != null && Number.isFinite(Number(pos.rumbo)) ? Number(pos.rumbo) : null,
         actualizado_at: pos.actualizado_at,
