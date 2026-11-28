@@ -71,13 +71,13 @@ const CADETE_HTML = `<div style="width:42px;height:42px;border-radius:999px;back
 const MASCOTA = '/carta/lord-aurelius-moto.png';
 function motoHtml(rumbo: number | null | undefined) {
   const oeste = rumbo != null && rumbo > 180 && rumbo < 360;
-  return `<div class="rb-moto" style="position:relative;width:84px;height:84px">
-    <span style="position:absolute;left:14px;right:14px;bottom:6px;height:10px;border-radius:999px;background:rgba(0,0,0,.28);filter:blur(3px);animation:rb-sombra .55s ease-in-out infinite alternate"></span>
-    <span style="position:absolute;inset:10px;border-radius:999px;background:radial-gradient(circle,rgba(217,181,96,.45),rgba(217,181,96,0) 70%);animation:rb-pulso 1.8s ease-out infinite"></span>
+  return `<div class="rb-moto" style="position:relative;width:56px;height:56px">
+    <span style="position:absolute;left:10px;right:10px;bottom:4px;height:7px;border-radius:999px;background:rgba(0,0,0,.28);filter:blur(2px);animation:rb-sombra .55s ease-in-out infinite alternate"></span>
+    <span style="position:absolute;inset:7px;border-radius:999px;background:radial-gradient(circle,rgba(217,181,96,.45),rgba(217,181,96,0) 70%);animation:rb-pulso 1.8s ease-out infinite"></span>
     <span class="rb-moto-cuerpo" style="position:absolute;inset:0;display:block;transform:scaleX(${oeste ? -1 : 1});transition:transform .4s">
-      <span style="position:absolute;left:-2px;top:50px;width:22px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear infinite"></span>
-      <span style="position:absolute;left:2px;top:58px;width:16px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear .25s infinite"></span>
-      <img src="${MASCOTA}" alt="" draggable="false" style="position:absolute;inset:0;width:84px;height:84px;object-fit:contain;animation:rb-andar .55s ease-in-out infinite alternate;filter:drop-shadow(0 4px 6px rgba(0,0,0,.45)) drop-shadow(0 0 6px rgba(217,181,96,.55))"/>
+      <span style="position:absolute;left:-2px;top:33px;width:15px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear infinite"></span>
+      <span style="position:absolute;left:1px;top:39px;width:11px;height:2px;border-radius:2px;background:#d9b560;animation:rb-linea .7s linear .25s infinite"></span>
+      <img src="${MASCOTA}" alt="" draggable="false" style="position:absolute;inset:0;width:56px;height:56px;object-fit:contain;animation:rb-andar .55s ease-in-out infinite alternate;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45)) drop-shadow(0 0 4px rgba(217,181,96,.55))"/>
     </span>
   </div>`;
 }
@@ -96,7 +96,7 @@ function iconoDe(L: typeof Leaflet, m: MarcadorMapa) {
     case 'cadete':
       return L.divIcon({ html: CADETE_HTML, className: '', iconSize: [42, 42], iconAnchor: [21, 21] });
     case 'moto':
-      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [84, 84], iconAnchor: [42, 70] });
+      return L.divIcon({ html: motoHtml(m.rumbo), className: '', iconSize: [56, 56], iconAnchor: [28, 47] });
     case 'parada': {
       const t = m.resaltar ? 38 : 30;
       return L.divIcon({ html: paradaHtml(m.numero ?? 0, !!m.hecha, !!m.resaltar), className: '', iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
