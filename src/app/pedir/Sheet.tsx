@@ -24,13 +24,18 @@ export default function Sheet({
   sinPadding?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // onCerrar suele venir como función inline (cambia en cada render). Si fuera
+  // dependencia del efecto, cada tecla re-ejecutaría el efecto y robaría el foco
+  // del input que se está escribiendo. Se lee desde una ref.
+  const cerrarRef = useRef(onCerrar);
+  cerrarRef.current = onCerrar;
 
   useEffect(() => {
     if (!abierto) return;
     const previo = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCerrar();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && cerrarRef.current();
     window.addEventListener('keydown', onKey);
     setTimeout(() => panelRef.current?.focus(), 30);
     return () => {
@@ -38,7 +43,7 @@ export default function Sheet({
       window.removeEventListener('keydown', onKey);
       previo?.focus?.();
     };
-  }, [abierto, onCerrar]);
+  }, [abierto]);
 
   if (!abierto) return null;
 
