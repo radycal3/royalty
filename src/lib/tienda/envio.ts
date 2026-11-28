@@ -1,7 +1,7 @@
 // Cotización del envío por distancia de ruta (servidor).
 //
 // Proveedor de distancia, en orden:
-//   1. Google Maps Routes API en moto (TWO_WHEELER, con tráfico) si existe
+//   1. Google Maps Routes API en moto (TWO_WHEELER, sin tráfico) si existe
 //      GOOGLE_MAPS_API_KEY en el servidor.
 //   2. OSRM (ruta más rápida de OpenStreetMap, gratis).
 //   3. Línea recta × 1,35 si ninguno responde (aproximada).
@@ -53,7 +53,9 @@ async function medirGoogle(o: { lat: number; lng: number }, d: { lat: number; ln
         origin: { location: { latLng: { latitude: o.lat, longitude: o.lng } } },
         destination: { location: { latLng: { latitude: d.lat, longitude: d.lng } } },
         travelMode: 'TWO_WHEELER',
-        routingPreference: 'TRAFFIC_AWARE',
+        // Sin tráfico: interesa la distancia de la ruta, no la demora del momento
+        // (además usa el SKU más barato, dentro del cupo gratis mensual).
+        routingPreference: 'TRAFFIC_UNAWARE',
         languageCode: 'es-AR',
         units: 'METRIC',
       }),

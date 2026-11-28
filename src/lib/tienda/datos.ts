@@ -26,6 +26,7 @@ export async function cargarConfig(admin: SupabaseClient): Promise<TiendaConfig>
     demora_min: num(data.demora_min),
     envio_modo: data.envio_modo === 'radio' ? 'radio' : 'ruta',
     envio_max_km: data.envio_max_km == null ? null : Number(data.envio_max_km),
+    google_activo: !!process.env.GOOGLE_MAPS_API_KEY,
     // MercadoPago solo si además hay credenciales en el servidor
     pago_mercadopago: !!data.pago_mercadopago && !!process.env.MP_ACCESS_TOKEN,
     mostrar_stock_desde: data.mostrar_stock_desde == null ? 5 : Number(data.mostrar_stock_desde),

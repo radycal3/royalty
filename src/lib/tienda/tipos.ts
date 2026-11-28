@@ -33,6 +33,7 @@ export type TiendaConfig = {
   facebook_pixel: string | null;
   envio_modo: 'ruta' | 'radio';
   envio_max_km: number | null;
+  google_activo: boolean; // hay GOOGLE_MAPS_API_KEY en el servidor
   // 046 — paridad con Pedix
   mostrar_stock_desde: number;
   campos_checkout: CampoCheckout[];

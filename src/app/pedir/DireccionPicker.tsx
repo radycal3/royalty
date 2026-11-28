@@ -9,6 +9,8 @@ import dynamic from 'next/dynamic';
 import { Loader2, LocateFixed, MapPin, Search } from 'lucide-react';
 import { distanciaKm, formatPesos } from '@/lib/tienda/calculo';
 import type { CotizacionPublica } from './actions';
+import { buscarEntreCalles, buscarEsquina } from './geo';
+import { autocompletarDireccion, detalleDireccion } from './geo-google';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
@@ -16,7 +18,7 @@ const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
 });
 
 
-type Sugerencia = { id: string; principal: string; secundaria: string; lat: number; lng: number; texto: string; exacta: boolean };
+type Sugerencia = { id: string; principal: string; secundaria: string; lat: number; lng: number; texto: string; exacta: boolean; placeId?: string };
 
 export type ValorDireccion = { direccion: string; lat: number | null; lng: number | null };
 
@@ -44,11 +46,22 @@ function prepararBusqueda(texto: string) {
   let t = ` ${texto} `;
   for (const [re, rep] of ABREVIATURAS) t = t.replace(re, rep);
   t = t.trim().replace(/\s+/g, ' ');
+  // "Rodríguez 4765 entre Estado de Israel y Benito Juárez"
+  let entre: [string, string] | null = null;
+  const me = /^(.*?)\s*,?\s+entre\s+(.+?)\s+(?:y|e)\s+(.+)$/i.exec(t);
+  if (me) {
+    entre = [me[2].replace(/,.*$/, '').trim(), me[3].replace(/,.*$/, '').trim()];
+    t = me[1].trim();
+  }
+  // "3 de Febrero y Francia" / "Oroño esq. Córdoba"
+  let esquina: [string, string] | null = null;
+  const mq = !entre ? /^(.+?)\s+(?:y|esq\.?|esquina)\s+(.+)$/i.exec(t.replace(/,\s*rosario.*$/i, '')) : null;
+  if (mq && !/\b\d{3,5}\b/.test(mq[1])) esquina = [mq[1].trim(), mq[2].trim()];
   const m = /^(.*?\D)\s*(\d{1,5})(?:\b.*)?$/.exec(t.replace(/,.*$/, ''));
   const calle = m ? m[1].replace(/[,\s]+$/, '').trim() : null;
   const altura = m ? m[2] : null;
   const consulta = /rosario|funes|baigorria|villa gobernador|perez|pérez/i.test(t) ? t : `${t}, Rosario`;
-  return { consulta, calle, altura };
+  return { consulta, calle, altura, entre, esquina };
 }
 
 export default function DireccionPicker({
@@ -57,12 +70,15 @@ export default function DireccionPicker({
   onChange,
   cotizacion,
   cotizando,
+  google = false,
 }: {
   origen: { lat: number; lng: number };
   valor: ValorDireccion;
   onChange: (v: ValorDireccion) => void;
   cotizacion: CotizacionPublica | null;
   cotizando: boolean;
+  /** Hay clave de Google en el servidor: sugerencias de Google Places. */
+  google?: boolean;
 }) {
   const [q, setQ] = useState(valor.direccion);
   const [sugerencias, setSugerencias] = useState<Sugerencia[]>([]);
@@ -72,6 +88,8 @@ export default function DireccionPicker({
   const [aviso, setAviso] = useState<string | null>(null);
   const [centro, setCentro] = useState(valor.lat != null && valor.lng != null ? { lat: valor.lat, lng: valor.lng } : origen);
   const [enfocar, setEnfocar] = useState(false);
+  const sesionRef = useRef<string>('');
+  const nuevaSesion = () => (sesionRef.current = (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `s${Date.now()}${Math.random().toString(36).slice(2)}`));
   const seq = useRef(0);
   const elegido = useRef(valor.direccion);
 
@@ -86,7 +104,26 @@ export default function DireccionPicker({
     const t = setTimeout(async () => {
       setBuscando(true);
       try {
-        const { consulta, calle, altura } = prepararBusqueda(texto);
+        // 1) Google Places (si está configurado): lo más preciso y rápido
+        if (google) {
+          if (!sesionRef.current) nuevaSesion();
+          const g = await autocompletarDireccion(texto, sesionRef.current).catch(() => []);
+          if (id !== seq.current) return;
+          if (g.length) {
+            setSugerencias(g.map((x) => ({ id: x.placeId, placeId: x.placeId, principal: x.principal, secundaria: x.secundaria, lat: 0, lng: 0, texto: x.principal, exacta: true })));
+            setAbierto(true);
+            return;
+          }
+        }
+        // 2) OpenStreetMap (respaldo gratuito)
+        const { consulta, calle, altura, entre, esquina } = prepararBusqueda(texto);
+        // Esquinas y entre-calles: geometría real de las calles (en paralelo)
+        const geoP =
+          entre && calle && altura
+            ? buscarEntreCalles(calle, altura, entre[0], entre[1]).catch(() => ({ ok: false as const }))
+            : esquina
+              ? buscarEsquina(esquina[0], esquina[1]).catch(() => ({ ok: false as const }))
+              : Promise.resolve({ ok: false as const });
         const base =
           'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=ar&limit=5&accept-language=es';
         const pedidos = [
@@ -117,16 +154,58 @@ export default function DireccionPicker({
         todas.sort((a: any, b: any) => Number(b.exacta) - Number(a.exacta) || Number(b.rosario) - Number(a.rosario) || a.km - b.km);
         setSugerencias(todas.slice(0, 6));
         setAbierto(true);
+        // La esquina / cuadra llega después (servicio más lento): se suma arriba
+        geoP.then((geo) => {
+          if (id !== seq.current || !geo.ok) return;
+          setSugerencias((prev) => [
+            {
+              id: `geo:${geo.lat},${geo.lng}`,
+              principal: geo.detalle,
+              secundaria: entre ? 'Ubicado en la cuadra · ajustá el pin si hace falta' : 'Esquina exacta',
+              lat: geo.lat,
+              lng: geo.lng,
+              texto: geo.detalle,
+              exacta: true,
+            },
+            ...prev.filter((x) => !x.id.startsWith('geo:')),
+          ].slice(0, 6));
+          setAbierto(true);
+        });
       } catch {
         if (id === seq.current) setSugerencias([]);
       } finally {
         if (id === seq.current) setBuscando(false);
       }
-    }, 600);
+    }, google ? 300 : 600);
     return () => clearTimeout(t);
-  }, [q]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, google]);
 
-  function elegir(s: Sugerencia) {
+  async function elegir(s: Sugerencia) {
+    if (s.placeId) {
+      // Google: la ubicación exacta se pide al elegir (cierra la sesión)
+      elegido.current = s.principal;
+      setQ(s.principal);
+      setAbierto(false);
+      setSugerencias([]);
+      setBuscando(true);
+      const d = await detalleDireccion(s.placeId, sesionRef.current).catch(() => null);
+      sesionRef.current = '';
+      setBuscando(false);
+      if (!d) {
+        setEnfocar(true);
+        setAviso(null);
+        onChange({ direccion: s.principal, lat: null, lng: null });
+        return;
+      }
+      const texto = s.principal || d.direccion;
+      elegido.current = texto;
+      setQ(texto);
+      setCentro({ lat: d.lat, lng: d.lng });
+      setAviso('Mové el pin si tu casa no quedó justo en el lugar.');
+      onChange({ direccion: texto, lat: d.lat, lng: d.lng });
+      return;
+    }
     elegido.current = s.principal;
     setQ(s.principal);
     setAbierto(false);

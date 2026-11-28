@@ -343,7 +343,7 @@ export default function Checkout({
         {tipo === 'delivery' ? (
           <section className="space-y-4">
             <h3 className="font-display text-xl text-text-primary">¿Dónde te lo llevamos?</h3>
-            <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} valor={dir} onChange={setDir} cotizacion={cot} cotizando={cotizando} />
+            <DireccionPicker origen={{ lat: config.lat, lng: config.lng }} valor={dir} onChange={setDir} cotizacion={cot} cotizando={cotizando} google={config.google_activo} />
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de vivienda">
               {(
                 [
