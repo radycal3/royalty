@@ -411,53 +411,6 @@ export default function AppCadete({ token }: { token: string }) {
           </button>
         )}
 
-        {/* Banner de seguimiento */}
-        {enCamino && (
-          <div
-            className={`rounded-2xl border p-4 ${
-              gps === 'denegado' || gps === 'no_disponible' ? 'border-[#e5534b]/40 bg-[#e5534b]/10' : 'border-[#d9b560]/30 bg-[#d9b560]/10'
-            }`}
-            role="status"
-          >
-            {gps === 'denegado' ? (
-              <>
-                <p className="flex items-center gap-2 font-semibold text-[#ff8b84]">
-                  <AlertTriangle className="h-5 w-5" /> No tenemos permiso de ubicación
-                </p>
-                <p className="mt-1 text-sm text-white/70">
-                  El cliente no te puede ver en el mapa. Activá la ubicación para este sitio en la configuración del navegador y recargá la página.
-                </p>
-              </>
-            ) : gps === 'no_disponible' ? (
-              <p className="text-sm text-white/80">Este celular no permite compartir ubicación desde el navegador.</p>
-            ) : (
-              <>
-                <p className="flex items-center gap-2 font-semibold text-[#e8c873]">
-                  <Radio className="h-5 w-5 animate-pulse" /> Compartiendo ubicación
-                </p>
-                <p className="mt-1 text-sm text-white/70">
-                  Dejá esta pantalla abierta mientras repartís: si la cerrás o bloqueás el celular, el cliente deja de verte.
-                  {precision != null && <span className="text-white/40"> · precisión ±{precision} m</span>}
-                </p>
-              </>
-            )}
-          </div>
-        )}
-
-
-        {/* Mi recorrido */}
-        {paradas.length > 0 && (
-          <Recorrido
-            local={listo!.local}
-            posicion={posicion}
-            paradas={paradas}
-            ruta={ruta}
-            etaDe={etaDe}
-            onRecalcular={() => accion('ruta', () => recalcularRuta(token), 'Ruta recalculada desde donde estás')}
-            recalculando={ocupado === 'ruta'}
-          />
-        )}
-
         {/* Próxima parada */}
         {paradas.length > 0 && (
           <section>
@@ -482,6 +435,34 @@ export default function AppCadete({ token }: { token: string }) {
           </section>
         )}
 
+        {/* Banner de seguimiento */}
+        {enCamino && (
+          <div
+            className={`rounded-2xl border ${gps === 'denegado' || gps === 'no_disponible' ? 'p-4' : 'px-4 py-2.5'} ${
+              gps === 'denegado' || gps === 'no_disponible' ? 'border-[#e5534b]/40 bg-[#e5534b]/10' : 'border-[#d9b560]/30 bg-[#d9b560]/10'
+            }`}
+            role="status"
+          >
+            {gps === 'denegado' ? (
+              <>
+                <p className="flex items-center gap-2 font-semibold text-[#ff8b84]">
+                  <AlertTriangle className="h-5 w-5" /> No tenemos permiso de ubicación
+                </p>
+                <p className="mt-1 text-sm text-white/70">
+                  El cliente no te puede ver en el mapa. Activá la ubicación para este sitio en la configuración del navegador y recargá la página.
+                </p>
+              </>
+            ) : gps === 'no_disponible' ? (
+              <p className="text-sm text-white/80">Este celular no permite compartir ubicación desde el navegador.</p>
+            ) : (
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#e8c873]">
+                <Radio className="h-4 w-4 shrink-0 animate-pulse" /> Ubicación activa · no cierres esta pantalla
+              </p>
+            )}
+          </div>
+        )}
+
+
         {/* Resto del recorrido */}
         {paradas.length > 1 && (
           <section>
@@ -495,6 +476,19 @@ export default function AppCadete({ token }: { token: string }) {
               ))}
             </ol>
           </section>
+        )}
+
+        {/* Mi recorrido */}
+        {paradas.length > 0 && (
+          <Recorrido
+            local={listo!.local}
+            posicion={posicion}
+            paradas={paradas}
+            ruta={ruta}
+            etaDe={etaDe}
+            onRecalcular={() => accion('ruta', () => recalcularRuta(token), 'Ruta recalculada desde donde estás')}
+            recalculando={ocupado === 'ruta'}
+          />
         )}
 
         {/* Efectivo: se entrega al volver, con el recorrido terminado */}
