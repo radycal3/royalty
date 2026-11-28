@@ -31,6 +31,20 @@ Sos el nuevo Claude (o Claude Code) que continúa el desarrollo de ROYALTY, el s
 
 ---
 
+## 0.Y CAMBIOS 27-NOV-2026 — TIENDA PROPIA (reemplazo de Pedix) + AL DÍA
+
+**Estado:** en producción (main). Migraciones 043–047 aplicadas. Pedix sigue activo en paralelo hasta que se comparta el link nuevo (`/pedir`).
+
+- **Rutas públicas** (sin sesión, whitelist en `src/middleware.ts` → `RUTAS_PUBLICAS`): `/pedir` (tienda), `/seguimiento/[codigo]` (código de 10 caracteres), `/cadete/[token]` (equipo.acceso_token ≥16), `/api/mp/webhook`.
+- **Panel** `/tienda/*` (admin): pedidos (kanban con polling 4 s, sonido, imprimir 80 mm, editar, etiquetas, Excel, auto-impresión), caja (turnos, movimientos, arqueo; inmutables al cerrar), métricas (embudo `tienda_eventos`, fuentes, dispositivos, heatmap, productos, clientes, tiempos), carta (productos, presentaciones, opciones compartidas, categorías, promociones, inventario, edición masiva + Excel), cadetes en vivo (links, mapa, rendición), zonas, cupones, ajustes.
+- **Núcleo:** `src/lib/tienda/` — `calculo.ts` (precios, promos, zonas, horarios AR, totales; puro, lo usa cliente y servidor), `pedidos-core.ts` (crear pedido recalculando todo en el servidor, stock atómico vía `tienda_descontar_stock`, transiciones de estado, **volcado**), `datos.ts`, `caja.ts`.
+- **Volcado al sistema:** al pasar a `entregado`, `volcarAlSistema` arma un `PedidoParsed` (id `RB-<numero>`) y llama a `importarPedidosCore` → pedidos/pedidos_lineas/costos/insumos/clientes igual que el Excel de Pedix. Extras con precio = líneas separadas (como Pedix). Personalización × cantidad; complemento una vez por línea. Descuentos (cupón + promos) prorrateados. Deshacer entregado o cancelar → se BORRA la importación (`hash tienda-…`, ocultas en el historial de Importar).
+- **Viaje de cadete = unidades de la zona** (`tienda_zonas.viajes`, congelado en el pedido). `/cadetes` → "Traer viajes de la tienda" precarga la grilla semanal.
+- **Caja:** delivery en efectivo entra por la rendición del cadete, no al entregar.
+- **Mapas:** Leaflet + teselas OSM; geocoding Nominatim (búsqueda estructurada calle+altura; sin altura exacta no se pone el pin solo). Uso moderado; si crece el volumen, pasar a un proveedor con clave.
+- **Pendiente / no incluido:** factura ARCA, impresión térmica directa (ESC/POS; hoy es por diálogo del navegador), MercadoPago requiere `MP_ACCESS_TOKEN` en Vercel + activar en Ajustes, alias de transferencia sin cargar, editar un pedido no ajusta stock.
+- **Al día** (`/al-dia`): tablero de semanas pendientes, gastos fijos en lote, Meta Ads CSV con desglose diario repartido por semana, cierre en lote.
+
 ## 0.Z CAMBIOS 22-NOV-2026 — REDISEÑO PREMIUM + CADETES SEMANAL + ROYAL DE PREMIO (rama `rediseno-premium`)
 
 **Cadetes (regla confirmada por Lucas el 22-nov):**
