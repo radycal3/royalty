@@ -659,7 +659,14 @@ export default function CentroPedidosPage() {
               { l: 'Pedidos', v: String(r.pedidos), h: `${r.delivery} delivery · ${r.retiro} retiro` },
               { l: 'Ventas', v: formatPesos(r.ventas), h: r.cancelados ? `${r.cancelados} cancelado${r.cancelados > 1 ? 's' : ''}` : 'sin cancelados' },
               { l: 'Ticket promedio', v: formatPesos(r.ticket), h: 'por pedido' },
-              { l: 'Efectivo', v: formatPesos(r.efectivo), h: 'a cobrar / cobrado' },
+              {
+                l: 'Efectivo',
+                v: formatPesos(r.efectivo),
+                h:
+                  r.propinas || r.cambio
+                    ? `+ ${formatPesos(r.propinas)} propinas · ${formatPesos(r.cambio)} cambio`
+                    : 'a cobrar / cobrado',
+              },
               { l: 'Transf. / MP', v: formatPesos(r.digital), h: 'pagos digitales' },
               {
                 l: 'Sin confirmar pago',
@@ -706,8 +713,8 @@ export default function CentroPedidosPage() {
           ahora={ahora}
           noche={tablero.fecha}
           ocupado={ocupado === 'efectivo'}
-          onRecibir={(cadeteId, ids, monto) =>
-            void ejecutar('efectivo', () => recibirEfectivoCadete(cadeteId, ids, monto), `Recibiste ${formatPesos(monto)} ✓`)
+          onRecibir={(cadeteId, ids, monto, propina) =>
+            void ejecutar('efectivo', () => recibirEfectivoCadete(cadeteId, ids, monto, propina), `Recibiste ${formatPesos(monto)} ✓`)
           }
           onDeshacer={(ids) => void ejecutar('efectivo', () => deshacerEfectivoCadete(ids), 'Recepción deshecha')}
         />

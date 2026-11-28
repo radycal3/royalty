@@ -96,6 +96,9 @@ export type PedidoTablero = {
   // Efectivo que el cadete ya entregó al local (por viaje)
   efectivo_recibido: number | null;
   efectivo_recibido_at: string | null;
+  /** si rindió de más: cuánto fue propina y cuánto cambio (va en el último pedido de la rendición) */
+  efectivo_propina: number | null;
+  efectivo_cambio: number | null;
 };
 
 export type CadeteActivo = {
@@ -121,6 +124,9 @@ export type ResumenNoche = {
   pendientesCobro: number;
   montoPendiente: number;
   cancelados: number;
+  /** lo que los cadetes rindieron de más, separado */
+  propinas: number;
+  cambio: number;
 };
 
 export type Tablero = {
@@ -293,6 +299,8 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       confirmado_por: p.confirmado_por ?? null,
       efectivo_recibido: p.efectivo_recibido == null ? null : num(p.efectivo_recibido),
       efectivo_recibido_at: p.efectivo_recibido_at ?? null,
+      efectivo_propina: p.efectivo_propina == null ? null : num(p.efectivo_propina),
+      efectivo_cambio: p.efectivo_cambio == null ? null : num(p.efectivo_cambio),
     };
   });
 
@@ -338,6 +346,8 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
     pendientesCobro: pendientes.length,
     montoPendiente: pendientes.reduce((a, p) => a + p.total, 0),
     cancelados: pedidos.filter((p) => p.fecha_operativa === noche && p.estado === 'cancelado').length,
+    propinas: validos.reduce((a, p) => a + (p.efectivo_propina || 0), 0),
+    cambio: validos.reduce((a, p) => a + (p.efectivo_cambio || 0), 0),
   };
 
   return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre, requiereConfirmacion: config.requiere_confirmacion };
@@ -868,7 +878,10 @@ export async function moverPedidos(
 
 export type FilaExportPedido = Record<string, string | number | null>;
 
-export async function exportarPedidos(desde: string, hasta: string): Promise<{ pedidos: FilaExportPedido[]; items: FilaExportPedido[] }> {
+export async function exportarPedidos(
+  desde: string,
+  hasta: string
+): Promise<{ pedidos: FilaExportPedido[]; items: FilaExportPedido[]; efectivo: FilaExportPedido[]; transferencia: FilaExportPedido[] }> {
   await exigirAdmin();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || desde > hasta) throw new Error('Rango inválido');
   const admin = createAdminClient();
@@ -900,7 +913,57 @@ export async function exportarPedidos(desde: string, hasta: string): Promise<{ p
   const fmt = (iso: string | null) =>
     iso ? new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso)) : null;
   const numeroPor = new Map(pedidos.map((p) => [p.id, p.numero]));
+  const validos = pedidos.filter((p) => p.estado !== 'cancelado');
+  const nombreCad = (p: any) => (p.cadete_id ? cadetes.get(p.cadete_id) ?? '' : p.tipo_entrega === 'retiro' ? 'Retira en local' : '');
+  const fila = (vacia: FilaExportPedido, base: FilaExportPedido): FilaExportPedido => ({ ...Object.fromEntries(Object.keys(base).map((k) => [k, null])), ...vacia });
+
+  // Hoja Efectivo: lo que tiene que haber en la caja
+  const ef = validos.filter((p) => p.medio_pago === 'efectivo');
+  const efectivo: FilaExportPedido[] = ef.map((p) => ({
+    Número: p.numero,
+    Noche: p.fecha_operativa,
+    Cliente: p.cliente_nombre,
+    Entrega: p.tipo_entrega,
+    Cadete: nombreCad(p),
+    Total: num(p.total),
+    Recibido: p.efectivo_recibido == null ? null : num(p.efectivo_recibido),
+    Propina: p.efectivo_propina == null ? null : num(p.efectivo_propina),
+    Cambio: p.efectivo_cambio == null ? null : num(p.efectivo_cambio),
+  }));
+  if (efectivo.length) {
+    const sum = (k: string) => ef.reduce((a, p) => a + num(p[k] ?? 0), 0);
+    const base = efectivo[0];
+    efectivo.push(fila({}, base));
+    efectivo.push(fila({ Cliente: 'TOTAL PEDIDOS EN EFECTIVO', Total: sum('total') }, base));
+    efectivo.push(fila({ Cliente: 'Propinas', Propina: sum('efectivo_propina') }, base));
+    efectivo.push(fila({ Cliente: 'Cambio (pagaron de más)', Cambio: sum('efectivo_cambio') }, base));
+    efectivo.push(fila({ Cliente: 'TOTAL QUE DEBE HABER EN CAJA', Total: sum('total') + sum('efectivo_propina') + sum('efectivo_cambio') }, base));
+  }
+
+  // Hoja Transferencia: lo que tiene que haber en la cuenta
+  const tr = validos.filter((p) => p.medio_pago === 'transferencia');
+  const transferencia: FilaExportPedido[] = tr.map((p) => ({
+    Número: p.numero,
+    Noche: p.fecha_operativa,
+    Cliente: p.cliente_nombre,
+    Teléfono: String(p.cliente_telefono).replace(/^549/, ''),
+    Entrega: p.tipo_entrega,
+    Total: num(p.total),
+    Confirmada: p.pagado ? 'sí' : 'no',
+  }));
+  if (transferencia.length) {
+    const base = transferencia[0];
+    const conf = tr.filter((p) => p.pagado).reduce((a, p) => a + num(p.total), 0);
+    const totalTr = tr.reduce((a, p) => a + num(p.total), 0);
+    transferencia.push(fila({}, base));
+    transferencia.push(fila({ Cliente: 'TOTAL QUE DEBE HABER EN LA CUENTA', Total: totalTr }, base));
+    transferencia.push(fila({ Cliente: 'Confirmadas (vi el comprobante)', Total: conf }, base));
+    if (totalTr - conf > 0) transferencia.push(fila({ Cliente: 'Sin confirmar: revisar', Total: totalTr - conf }, base));
+  }
+
   return {
+    efectivo,
+    transferencia,
     pedidos: pedidos.map((p) => ({
       Número: p.numero,
       Noche: p.fecha_operativa,
@@ -921,6 +984,9 @@ export async function exportarPedidos(desde: string, hasta: string): Promise<{ p
       Total: num(p.total),
       'Medio de pago': p.medio_pago,
       Pagado: p.pagado ? 'sí' : 'no',
+      'Efectivo recibido': p.efectivo_recibido == null ? null : num(p.efectivo_recibido),
+      Propina: p.efectivo_propina == null ? null : num(p.efectivo_propina),
+      Cambio: p.efectivo_cambio == null ? null : num(p.efectivo_cambio),
       Cadete: p.cadete_id ? cadetes.get(p.cadete_id) ?? '' : null,
       Aceptado: fmt(p.aceptado_at),
       Listo: fmt(p.listo_at),
@@ -965,7 +1031,7 @@ export async function marcarConfirmado(id: string): Promise<Res> {
 // efectivo en la caja (pedidos_ref = los pedidos incluidos). La rendición de
 // fin de noche descuenta lo ya recibido.
 
-export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[], monto: number): Promise<Res> {
+export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[], monto: number, propinaRaw?: number | null): Promise<Res> {
   const usuarioId = await exigirAdmin();
   const ids = Array.from(new Set((pedidoIds || []).filter((x) => typeof x === 'string'))).slice(0, 30);
   if (!ids.length) return { ok: false, mensaje: 'No hay pedidos para recibir' };
@@ -986,6 +1052,14 @@ export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[
   }
   const esperado = peds.reduce((a, p) => a + Number(p.total), 0);
   const dif = recibido - esperado;
+  // Si rindió de más, lo que sobra se separa en propina + cambio (suman la diferencia)
+  let propina: number | null = null;
+  let cambio: number | null = null;
+  if (dif > 0) {
+    propina = Math.round(Number(propinaRaw ?? dif));
+    if (!Number.isFinite(propina) || propina < 0 || propina > dif) return { ok: false, mensaje: 'La propina no puede ser más que lo que sobra' };
+    cambio = dif - propina;
+  }
   const { data: cad } = await admin.from('equipo').select('nombre').eq('id', cadeteId).maybeSingle();
   const nums = [...peds].sort((a, b) => a.numero - b.numero).map((p) => `#${p.numero}`).join(', ');
   const ahora = new Date().toISOString();
@@ -996,7 +1070,13 @@ export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[
     tipo: 'ingreso',
     medio: 'efectivo',
     monto: recibido,
-    motivo: `Efectivo de ${cad?.nombre ?? 'cadete'}: ${nums}${dif !== 0 ? ` (${dif > 0 ? 'sobran' : 'faltan'} $${Math.abs(dif).toLocaleString('es-AR')})` : ''}`,
+    motivo: `Efectivo de ${cad?.nombre ?? 'cadete'}: ${nums}${
+      dif > 0
+        ? ` (sobran $${dif.toLocaleString('es-AR')}: propina $${(propina ?? 0).toLocaleString('es-AR')} · cambio $${(cambio ?? 0).toLocaleString('es-AR')})`
+        : dif < 0
+          ? ` (faltan $${Math.abs(dif).toLocaleString('es-AR')})`
+          : ''
+    }`,
     pedido_id: null,
     pedidos_ref: ids,
     registrado_por: usuarioId,
@@ -1010,15 +1090,26 @@ export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[
   // el último, así "ya entregó" y la rendición del cadete reflejan lo real.
   const ordenados = [...peds].sort((a, b) => a.numero - b.numero);
   for (const [i, p] of ordenados.entries()) {
-    const monto = Number(p.total) + (i === ordenados.length - 1 ? dif : 0);
+    const ultimo = i === ordenados.length - 1;
+    const monto = Number(p.total) + (ultimo ? dif : 0);
     await admin
       .from('tienda_pedidos')
-      .update({ efectivo_recibido: monto, efectivo_recibido_at: ahora, efectivo_recibido_por: usuarioId })
+      .update({
+        efectivo_recibido: monto,
+        efectivo_recibido_at: ahora,
+        efectivo_recibido_por: usuarioId,
+        ...(ultimo && dif > 0 ? { efectivo_propina: propina, efectivo_cambio: cambio } : {}),
+      })
       .eq('id', p.id);
     await admin.from('tienda_pedido_eventos').insert({
       pedido_id: p.id,
       estado: 'efectivo_recibido',
-      detalle: dif !== 0 ? `Recibido junto con ${nums}: $${recibido} (esperado $${esperado})` : `Recibido junto con ${nums}`,
+      detalle:
+        dif > 0
+          ? `Recibido junto con ${nums}: $${recibido} (esperado $${esperado}; propina $${propina}, cambio $${cambio})`
+          : dif < 0
+            ? `Recibido junto con ${nums}: $${recibido} (esperado $${esperado})`
+            : `Recibido junto con ${nums}`,
     });
   }
   return { ok: true };
@@ -1044,7 +1135,7 @@ export async function deshacerEfectivoCadete(pedidoIds: string[]): Promise<Res> 
   }
   await admin
     .from('tienda_pedidos')
-    .update({ efectivo_recibido: null, efectivo_recibido_at: null, efectivo_recibido_por: null })
+    .update({ efectivo_recibido: null, efectivo_recibido_at: null, efectivo_recibido_por: null, efectivo_propina: null, efectivo_cambio: null })
     .in('id', todos);
   return { ok: true };
 }

@@ -37,7 +37,7 @@ type GrupoPendiente = {
   /** efectivo que todavía va a cobrar en esas entregas */
   porCobrar: number;
 };
-type GrupoRecibido = { clave: string; nombre: string; pedidos: PedidoTablero[]; monto: number; at: string };
+type GrupoRecibido = { clave: string; nombre: string; pedidos: PedidoTablero[]; monto: number; at: string; propina: number; cambio: number };
 
 export default function PanelEfectivoCadetes({
   pedidos,
@@ -53,10 +53,11 @@ export default function PanelEfectivoCadetes({
   ahora?: number;
   noche: string;
   ocupado: boolean;
-  onRecibir: (cadeteId: string, ids: string[], monto: number) => void;
+  onRecibir: (cadeteId: string, ids: string[], monto: number, propina: number | null) => void;
   onDeshacer: (ids: string[]) => void;
 }) {
   const [montos, setMontos] = useState<Record<string, string>>({});
+  const [propinas, setPropinas] = useState<Record<string, string>>({});
   const [verRecibidos, setVerRecibidos] = useState(false);
 
   const { pendientes, recibidos } = useMemo(() => {
@@ -95,9 +96,11 @@ export default function PanelEfectivoCadetes({
         pend.set(k, g);
       } else {
         const k = `${p.cadete_id}|${p.efectivo_recibido_at}`;
-        const g = rec.get(k) ?? { clave: k, nombre: p.cadete_nombre ?? 'Cadete', pedidos: [], monto: 0, at: p.efectivo_recibido_at };
+        const g = rec.get(k) ?? { clave: k, nombre: p.cadete_nombre ?? 'Cadete', pedidos: [], monto: 0, at: p.efectivo_recibido_at, propina: 0, cambio: 0 };
         g.pedidos.push(p);
         g.monto += p.efectivo_recibido ?? p.total;
+        g.propina += p.efectivo_propina ?? 0;
+        g.cambio += p.efectivo_cambio ?? 0;
         rec.set(k, g);
       }
     }
@@ -163,6 +166,10 @@ export default function PanelEfectivoCadetes({
             const valor = montos[claveMonto] ?? String(Math.round(g.total));
             const monto = Number(valor) || 0;
             const dif = monto - g.total;
+            // Si trae de más: cuánto es propina (por defecto todo) y el resto es cambio
+            const propinaTxt = propinas[claveMonto] ?? String(Math.max(0, dif));
+            const propina = Math.min(Math.max(0, dif), Number(propinaTxt) || 0);
+            const cambio = Math.max(0, dif) - propina;
             return (
               <li
                 key={g.cadeteId}
@@ -194,20 +201,34 @@ export default function PanelEfectivoCadetes({
                     className="w-32 rounded-lg border border-border bg-surface py-1.5 pl-6 pr-2.5 text-right text-sm tabular-nums focus:border-gold focus:outline-none"
                   />
                 </span>
-                {dif !== 0 && monto > 0 && (
-                  <span className={`text-xs font-semibold ${dif < 0 ? 'text-negative' : 'text-positive'}`}>
-                    {dif < 0 ? `Faltan ${formatPesos(-dif)}` : `Sobran ${formatPesos(dif)}`}
-                  </span>
-                )}
+                {dif < 0 && monto > 0 && <span className="text-xs font-semibold text-negative">Faltan {formatPesos(-dif)}</span>}
                 <Button
                   size="sm"
                   variant="gold"
                   loading={ocupado}
                   disabled={monto <= 0}
-                  onClick={() => onRecibir(g.cadeteId, g.pedidos.map((p) => p.id), monto)}
+                  onClick={() => onRecibir(g.cadeteId, g.pedidos.map((p) => p.id), monto, dif > 0 ? propina : null)}
                 >
                   <Check className="h-3.5 w-3.5" /> Recibí el efectivo
                 </Button>
+                {dif > 0 && (
+                  <span className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1.5 rounded-lg bg-positive-bg/60 px-3 py-2 text-xs text-text-secondary">
+                    <span className="font-semibold text-positive">Trae {formatPesos(dif)} de más. ¿Cuánto es propina?</span>
+                    <span className="relative">
+                      <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-text-muted">$</span>
+                      <input
+                        value={propinaTxt ? Number(propinaTxt).toLocaleString('es-AR') : ''}
+                        onChange={(e) => setPropinas((m) => ({ ...m, [claveMonto]: e.target.value.replace(/\D/g, '').slice(0, 9) }))}
+                        inputMode="numeric"
+                        aria-label={`Propina de ${g.nombre}`}
+                        className="w-24 rounded-md border border-border bg-surface py-1 pl-5 pr-2 text-right text-xs tabular-nums focus:border-gold focus:outline-none"
+                      />
+                    </span>
+                    <span>
+                      Cambio: <span className="font-semibold tabular-nums text-text-primary">{formatPesos(cambio)}</span>
+                    </span>
+                  </span>
+                )}
               </li>
             );
           })}
@@ -221,6 +242,7 @@ export default function PanelEfectivoCadetes({
               <span>
                 <Check className="mr-1 inline h-3.5 w-3.5 text-positive" strokeWidth={3} />
                 Recibido {formatPesos(g.monto)} de {g.nombre} a las {hora(g.at)} · {g.pedidos.map((p) => `#${p.numero}`).join(', ')}
+                {(g.propina > 0 || g.cambio > 0) && ` · propina ${formatPesos(g.propina)} · cambio ${formatPesos(g.cambio)}`}
               </span>
               <button
                 onClick={() => onDeshacer(g.pedidos.map((p) => p.id))}

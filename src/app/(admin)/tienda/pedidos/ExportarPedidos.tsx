@@ -28,6 +28,8 @@ export function ModalExportar({ abierto, noche, onClose, onError }: { abierto: b
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos.pedidos), 'Pedidos');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos.items), 'Productos');
+      if (datos.efectivo.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos.efectivo), 'Efectivo');
+      if (datos.transferencia.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(datos.transferencia), 'Transferencia');
       XLSX.writeFile(wb, desde === hasta ? `pedidos-royalty-${desde}.xlsx` : `pedidos-royalty-${desde}_a_${hasta}.xlsx`);
       onClose();
     } catch (e) {
@@ -53,7 +55,7 @@ export function ModalExportar({ abierto, noche, onClose, onError }: { abierto: b
         </>
       }
     >
-      <p className="mb-4 text-sm text-text-secondary">Una hoja con cada pedido (cliente, pago, cadete, tiempos) y otra con los productos.</p>
+      <p className="mb-4 text-sm text-text-secondary">Hojas: Pedidos, Productos, Efectivo (lo que tiene que haber en la caja) y Transferencia (lo que tiene que haber en la cuenta).</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="text-xs font-medium text-text-secondary">
           Desde la noche
