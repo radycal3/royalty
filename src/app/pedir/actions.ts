@@ -21,7 +21,7 @@ async function esAdmin(): Promise<boolean> {
     const { data } = await supabase.auth.getUser();
     if (!data.user) return false;
     const { data: u } = await supabase.from('usuarios').select('rol, activo').eq('id', data.user.id).single();
-    return u?.rol === 'admin' && !!u.activo;
+    return (u?.rol === 'admin' || u?.rol === 'tomador') && !!u.activo; // carga de pedidos de WhatsApp
   } catch {
     return false;
   }

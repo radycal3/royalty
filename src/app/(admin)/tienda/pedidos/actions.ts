@@ -8,7 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/tienda/pedidos-core';
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
 import { calcularLinea, fechaOperativa, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
-import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros } from '@/lib/tienda/caja';
+import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros, turnoAbierto } from '@/lib/tienda/caja';
 import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
 import type { CategoriaTienda, EstadoPedido, ItemCarrito, MedioPago, OpcionCongelada } from '@/lib/tienda/tipos';
 
@@ -17,7 +17,8 @@ async function exigirAdmin(): Promise<string> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) throw new Error('No autenticado');
   const { data: yo } = await supabase.from('usuarios').select('rol').eq('id', auth.user.id).single();
-  if (yo?.rol !== 'admin') throw new Error('No autorizado');
+  // Admin y tomador de pedidos (este módulo es parte de la operación de la noche)
+  if (yo?.rol !== 'admin' && yo?.rol !== 'tomador') throw new Error('No autorizado');
   return auth.user.id;
 }
 
@@ -86,6 +87,12 @@ export type PedidoTablero = {
   cobro: { medio: string; monto: number; turno_cerrado: boolean } | null;
   devuelto: boolean;
   cobra_cadete: boolean; // delivery en efectivo: lo rinde el cadete
+  // Confirmación por WhatsApp
+  confirmado_at: string | null;
+  confirmado_por: 'whatsapp' | 'panel' | null;
+  // Efectivo que el cadete ya entregó al local (por viaje)
+  efectivo_recibido: number | null;
+  efectivo_recibido_at: string | null;
 };
 
 export type CadeteActivo = {
@@ -117,6 +124,7 @@ export type Tablero = {
   resumen: ResumenNoche;
   local: { lat: number; lng: number };
   nombreTienda: string;
+  requiereConfirmacion: boolean;
 };
 
 const num = (v: unknown) => (v == null ? 0 : Number(v));
@@ -271,6 +279,10 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       cobro: cobroPor.get(p.id) ?? null,
       devuelto: devueltos.has(p.id),
       cobra_cadete: cobraElCadete(p),
+      confirmado_at: p.confirmado_at ?? null,
+      confirmado_por: p.confirmado_por ?? null,
+      efectivo_recibido: p.efectivo_recibido == null ? null : num(p.efectivo_recibido),
+      efectivo_recibido_at: p.efectivo_recibido_at ?? null,
     };
   });
 
@@ -303,7 +315,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
     cancelados: pedidos.filter((p) => p.fecha_operativa === noche && p.estado === 'cancelado').length,
   };
 
-  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre };
+  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre, requiereConfirmacion: config.requiere_confirmacion };
 }
 
 // ─── Acciones ──────────────────────────────────────────────────────────────
@@ -891,4 +903,102 @@ export async function exportarPedidos(desde: string, hasta: string): Promise<{ p
       Total: num(it.total),
     })),
   };
+}
+
+// ─── Confirmación manual (pedido confirmado por teléfono / en persona) ─────
+
+export async function marcarConfirmado(id: string): Promise<Res> {
+  await exigirAdmin();
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from('tienda_pedidos')
+    .update({ confirmado_at: new Date().toISOString(), confirmado_por: 'panel' })
+    .eq('id', id)
+    .is('confirmado_at', null);
+  if (error) return { ok: false, mensaje: error.message };
+  await admin.from('tienda_pedido_eventos').insert({ pedido_id: id, estado: 'confirmado', detalle: 'panel' });
+  return { ok: true };
+}
+
+// ─── Efectivo de cadetes por viaje ────────────────────────────────────────
+// El tomador de pedidos confirma lo que el cadete trajo al volver. Cada
+// pedido queda con efectivo_recibido = su total y se registra UN ingreso en
+// efectivo en la caja (pedidos_ref = los pedidos incluidos). La rendición de
+// fin de noche descuenta lo ya recibido.
+
+export async function recibirEfectivoCadete(cadeteId: string, pedidoIds: string[], monto: number): Promise<Res> {
+  const usuarioId = await exigirAdmin();
+  const ids = Array.from(new Set((pedidoIds || []).filter((x) => typeof x === 'string'))).slice(0, 30);
+  if (!ids.length) return { ok: false, mensaje: 'No hay pedidos para recibir' };
+  const recibido = Math.round(Number(monto));
+  if (!Number.isFinite(recibido) || recibido <= 0 || recibido > 1e8) return { ok: false, mensaje: 'Revisá el monto recibido' };
+  const admin = createAdminClient();
+  const { data: peds } = await admin
+    .from('tienda_pedidos')
+    .select('id, numero, total, estado, medio_pago, tipo_entrega, cadete_id, efectivo_recibido_at')
+    .in('id', ids);
+  if (!peds || peds.length !== ids.length) return { ok: false, mensaje: 'Algún pedido ya no existe' };
+  for (const p of peds) {
+    if (p.cadete_id !== cadeteId) return { ok: false, mensaje: `El pedido #${p.numero} es de otro cadete` };
+    if (p.estado !== 'entregado' || p.medio_pago !== 'efectivo' || p.tipo_entrega !== 'delivery') {
+      return { ok: false, mensaje: `El pedido #${p.numero} no es un delivery en efectivo entregado` };
+    }
+    if (p.efectivo_recibido_at) return { ok: false, mensaje: `El efectivo del pedido #${p.numero} ya se recibió` };
+  }
+  const esperado = peds.reduce((a, p) => a + Number(p.total), 0);
+  const dif = recibido - esperado;
+  const { data: cad } = await admin.from('equipo').select('nombre').eq('id', cadeteId).maybeSingle();
+  const nums = [...peds].sort((a, b) => a.numero - b.numero).map((p) => `#${p.numero}`).join(', ');
+  const ahora = new Date().toISOString();
+  const turno = await turnoAbierto(admin);
+
+  const { error: eMov } = await admin.from('caja_movimientos').insert({
+    turno_id: turno?.id ?? null,
+    tipo: 'ingreso',
+    medio: 'efectivo',
+    monto: recibido,
+    motivo: `Efectivo de ${cad?.nombre ?? 'cadete'}: ${nums}${dif !== 0 ? ` (${dif > 0 ? 'sobran' : 'faltan'} $${Math.abs(dif).toLocaleString('es-AR')})` : ''}`,
+    pedido_id: null,
+    pedidos_ref: ids,
+    registrado_por: usuarioId,
+  });
+  if (eMov) return { ok: false, mensaje: eMov.message };
+
+  for (const p of peds) {
+    await admin
+      .from('tienda_pedidos')
+      .update({ efectivo_recibido: Number(p.total), efectivo_recibido_at: ahora, efectivo_recibido_por: usuarioId })
+      .eq('id', p.id);
+    await admin.from('tienda_pedido_eventos').insert({
+      pedido_id: p.id,
+      estado: 'efectivo_recibido',
+      detalle: dif !== 0 ? `Recibido junto con ${nums}: $${recibido} (esperado $${esperado})` : `Recibido junto con ${nums}`,
+    });
+  }
+  return { ok: true };
+}
+
+/** Deshace una recepción (solo si su movimiento no quedó en una caja cerrada). */
+export async function deshacerEfectivoCadete(pedidoIds: string[]): Promise<Res> {
+  await exigirAdmin();
+  const ids = Array.from(new Set((pedidoIds || []).filter((x) => typeof x === 'string'))).slice(0, 30);
+  if (!ids.length) return { ok: false, mensaje: 'Nada para deshacer' };
+  const admin = createAdminClient();
+  const { data: movs } = await admin.from('caja_movimientos').select('id, turno_id, pedidos_ref').eq('tipo', 'ingreso').overlaps('pedidos_ref', ids);
+  for (const m of movs || []) {
+    if (m.turno_id) {
+      const { data: t } = await admin.from('caja_turnos').select('cerrado_at').eq('id', m.turno_id).single();
+      if (t?.cerrado_at) return { ok: false, mensaje: 'Ese efectivo ya quedó en una caja cerrada: no se puede deshacer.' };
+    }
+  }
+  const todos = Array.from(new Set([...ids, ...((movs || []).flatMap((m: any) => (m.pedidos_ref as string[]) || []))]));
+  if (movs?.length) {
+    const { error } = await admin.from('caja_movimientos').delete().in('id', movs.map((m: any) => m.id));
+    if (error) return { ok: false, mensaje: error.message };
+  }
+  await admin
+    .from('tienda_pedidos')
+    .update({ efectivo_recibido: null, efectivo_recibido_at: null, efectivo_recibido_por: null })
+    .in('id', todos);
+  return { ok: true };
 }

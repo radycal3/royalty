@@ -45,7 +45,7 @@ export async function middleware(request: NextRequest) {
         .eq('id', user.id)
         .single()
 
-      const dest = usuario?.rol === 'empleado' ? '/panel' : '/dashboard'
+      const dest = usuario?.rol === 'empleado' ? '/panel' : usuario?.rol === 'tomador' ? '/tienda/pedidos' : '/dashboard'
       return NextResponse.redirect(new URL(dest, request.url))
     }
     return supabaseResponse
@@ -74,6 +74,15 @@ export async function middleware(request: NextRequest) {
     '/stock', '/equipo', '/usuarios', '/cadetes', '/laboratorio', '/configuracion',
     '/clientes', '/consumo-interno', '/auditoria', '/evolucion', '/al-dia', '/tienda'
   ]
+  // Tomador de pedidos: solo pedidos, cadetes en vivo y caja (con sus subrutas)
+  if (usuario.rol === 'tomador') {
+    const permitidas = ['/tienda/pedidos', '/tienda/cadetes', '/tienda/caja']
+    if (!permitidas.some(r => path === r || path.startsWith(r + '/'))) {
+      return NextResponse.redirect(new URL('/tienda/pedidos', request.url))
+    }
+    return supabaseResponse
+  }
+
   if (adminRoutes.some(r => path.startsWith(r)) && usuario.rol !== 'admin') {
     return NextResponse.redirect(new URL('/panel', request.url))
   }

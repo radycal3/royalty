@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { LogOut, Search, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { NAV_GROUPS, NAV_CONFIG, isActive, type NavItem } from './nav'
+import { NAV_CONFIG, gruposPara, isActive, type NavItem } from './nav'
 import { Wordmark } from './Brand'
 
 // Eventos globales simples (sin state manager): el header abre el menú móvil
@@ -42,7 +42,7 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
   )
 }
 
-function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function SidebarContent({ pathname, onNavigate, rol }: { pathname: string; onNavigate?: () => void; rol?: string | null }) {
   const router = useRouter()
 
   async function handleLogout() {
@@ -58,7 +58,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
       <div className="pointer-events-none absolute -top-24 -left-16 h-64 w-64 rounded-full bg-gold/10 blur-3xl" />
 
       <div className="relative px-5 pt-6 pb-5">
-        <Link href="/dashboard" onClick={onNavigate} className="inline-block">
+        <Link href={rol === 'tomador' ? '/tienda/pedidos' : '/dashboard'} onClick={onNavigate} className="inline-block">
           <Wordmark />
         </Link>
       </div>
@@ -78,7 +78,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
       </div>
 
       <nav className="relative flex-1 space-y-5 overflow-y-auto px-3 py-2">
-        {NAV_GROUPS.map((group) => (
+        {gruposPara(rol).map((group) => (
           <div key={group.title}>
             <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/30">{group.title}</p>
             <div className="space-y-0.5">
@@ -91,7 +91,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
       </nav>
 
       <div className="relative space-y-0.5 border-t border-white/[0.06] px-3 py-3">
-        <NavLink item={NAV_CONFIG} pathname={pathname} onNavigate={onNavigate} />
+        {rol !== 'tomador' && <NavLink item={NAV_CONFIG} pathname={pathname} onNavigate={onNavigate} />}
         <button
           onClick={handleLogout}
           className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-medium text-text-sidebar transition-colors hover:bg-sidebar-hover hover:text-white"
@@ -104,7 +104,7 @@ function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate
   )
 }
 
-export default function Sidebar() {
+export default function Sidebar({ rol }: { rol?: string | null }) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -130,7 +130,7 @@ export default function Sidebar() {
     <>
       {/* Desktop */}
       <aside className="fixed left-0 top-0 z-30 hidden h-screen w-64 bg-sidebar lg:block print:hidden">
-        <SidebarContent pathname={pathname} />
+        <SidebarContent pathname={pathname} rol={rol} />
       </aside>
 
       {/* Móvil: drawer */}
@@ -154,7 +154,7 @@ export default function Sidebar() {
           >
             <X className="h-5 w-5" />
           </button>
-          <SidebarContent pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+          <SidebarContent pathname={pathname} rol={rol} onNavigate={() => setMobileOpen(false)} />
         </aside>
       </div>
     </>

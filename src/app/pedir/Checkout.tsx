@@ -55,7 +55,7 @@ function Campo({ label, children, hint }: { label: string; children: React.React
 }
 
 const inputCls =
-  'h-12 w-full rounded-2xl border border-border bg-surface-alt px-4 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none';
+  'h-12 w-full rounded-2xl border border-border bg-surface-alt px-4 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none focus:ring-2 focus:ring-gold/30 focus:ring-2 focus:ring-gold/30';
 
 export default function Checkout({
   abierto,
@@ -245,14 +245,14 @@ export default function Checkout({
     if (!mostrador && !prueba) await medir('compra', { pedido_id: r.id, valor: r.total });
     onExito();
     if (r.redirigirA) window.location.href = r.redirigirA;
-    else router.push(`/seguimiento/${r.codigo}`);
+    else router.push(`/seguimiento/${r.codigo}?nuevo=1`);
   }
 
   return (
     <Sheet
       abierto={abierto}
       onCerrar={() => !enviando && onCerrar()}
-      titulo={mostrador ? 'Pedido de mostrador' : 'Finalizar pedido'}
+      titulo={mostrador ? 'Pedido de WhatsApp' : 'Finalizar pedido'}
       ancho="max-w-xl"
       pie={
         <div className="space-y-3">
@@ -270,13 +270,13 @@ export default function Checkout({
             type="button"
             onClick={confirmar}
             disabled={enviando || items.length === 0}
-            className="flex h-13 min-h-12 w-full items-center justify-between rounded-full bg-ink px-6 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgb(21_18_14/0.6)] transition-all active:scale-[0.98] disabled:opacity-50"
+            className="rb-oro flex min-h-14 w-full items-center justify-between rounded-full px-6 py-3 text-base font-extrabold tracking-wide transition-all active:scale-[0.98] disabled:opacity-50"
           >
             <span className="flex items-center gap-2">
               {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
               {enviando ? 'Enviando…' : medio === 'mercadopago' ? 'Ir a pagar' : 'Confirmar pedido'}
             </span>
-            <span className="tabular-nums text-gold-light">{formatPesos(tot.total)}</span>
+            <span className="font-display text-xl font-normal leading-none tabular-nums">{formatPesos(tot.total)}</span>
           </button>
         </div>
       }
@@ -297,7 +297,7 @@ export default function Checkout({
                     disabled={!ok}
                     onClick={() => setTipo(t)}
                     className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-40 ${
-                      tipo === t ? 'bg-ink text-white shadow-sm' : 'text-text-secondary hover:text-text-primary'
+                      tipo === t ? 'rb-oro' : 'text-text-secondary hover:text-text-primary'
                     }`}
                   >
                     {t === 'delivery' ? <Bike className="h-4 w-4" /> : <Store className="h-4 w-4" />}
@@ -361,7 +361,7 @@ export default function Checkout({
                   aria-checked={edificio === k}
                   onClick={() => setEdificio(k)}
                   className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors ${
-                    edificio === k ? 'border-ink bg-ink text-white' : 'border-border bg-surface text-text-primary hover:border-gold'
+                    edificio === k ? 'rb-oro border-transparent' : 'border-border bg-surface text-text-primary hover:border-gold'
                   }`}
                 >
                   {l}
@@ -406,13 +406,13 @@ export default function Checkout({
                   disabled={!!bloqueo}
                   onClick={() => setMedio(m.key)}
                   className={`flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all disabled:opacity-45 ${
-                    activo ? 'border-ink bg-ink text-white' : 'border-border hover:border-border-strong'
+                    activo ? 'border-gold/70 bg-gold/[0.10] text-text-primary ring-1 ring-gold/40' : 'border-border hover:border-border-strong'
                   }`}
                 >
-                  <Icon className={`h-5 w-5 ${activo ? 'text-gold-light' : 'text-gold-dark'}`} />
+                  <Icon className={`h-5 w-5 ${activo ? 'text-gold' : 'text-gold-dark'}`} />
                   <span className="flex-1">
                     <span className="block text-[15px] font-semibold">{m.label}</span>
-                    <span className={`block text-xs ${activo ? 'text-white/60' : 'text-text-muted'}`}>
+                    <span className={`block text-xs ${activo ? 'text-text-secondary' : 'text-text-muted'}`}>
                       {bloqueo ? `No disponible: ${bloqueo.nombre} no se paga así` : m.detalle}
                     </span>
                   </span>
@@ -436,7 +436,7 @@ export default function Checkout({
         {/* Cupón */}
         <section className="space-y-2">
           {cupon ? (
-            <div className="flex items-center justify-between rounded-2xl border border-gold/40 bg-gold-bg/50 px-4 py-3">
+            <div className="flex items-center justify-between rounded-2xl border border-gold/40 bg-gold/[0.08] px-4 py-3">
               <span className="flex items-center gap-2 text-sm">
                 <Tag className="h-4 w-4 text-gold-dark" />
                 <span>
@@ -513,7 +513,7 @@ export default function Checkout({
             onChange={(e) => setNota(e.target.value.slice(0, 300))}
             rows={2}
             placeholder="Algo que tengamos que saber"
-            className="w-full resize-none rounded-2xl border border-border bg-surface-alt px-4 py-3 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none"
+            className="w-full resize-none rounded-2xl border border-border bg-surface-alt px-4 py-3 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none focus:ring-2 focus:ring-gold/30 focus:ring-2 focus:ring-gold/30"
           />
         </Campo>
 

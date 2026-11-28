@@ -7,10 +7,14 @@
 //     (transferencia / MercadoPago): el cobro entra a la caja cuando el pedido
 //     se marca pagado (o se "cobra" desde el panel). Un cobro por pedido.
 //   - Pedidos con DELIVERY pagados en EFECTIVO: la plata la tiene el cadete.
-//     No generan cobro al marcarse pagados; entran a la caja por la rendición
-//     de la noche (cadetes_rendiciones.rendido = efectivo cobrado − lo que se
-//     queda el cadete como pago). Así no se cuenta dos veces la misma plata y
-//     el efectivo esperado coincide con lo que realmente hay en el cajón.
+//     No generan cobro al marcarse pagados. Entran a la caja de dos formas:
+//       a) por viaje: "Recibí el efectivo" en el centro de pedidos crea UN
+//          movimiento 'ingreso' en efectivo (pedidos_ref = esos pedidos);
+//       b) por la rendición de la noche, que guarda SOLO el saldo restante
+//          (rendido = cobrado − ya entregado por viaje − pago; puede ser
+//          negativo = el local le pagó al cadete).
+//     Así no se cuenta dos veces la misma plata y el efectivo esperado
+//     coincide con lo que realmente hay en el cajón.
 //   - Pagos de MercadoPago confirmados por el webhook (pagado = true sin pasar
 //     por el panel) se incorporan a la caja abierta al abrir la pantalla de
 //     Caja o el tablero (sincronizarCobros), sin duplicar.

@@ -293,6 +293,9 @@ export async function crearPedidoTienda(
       // el mostrador carga pedidos ya tomados: arrancan en preparación
       estado: opts.origen === 'mostrador' ? 'preparando' : 'nuevo',
       aceptado_at: opts.origen === 'mostrador' ? new Date().toISOString() : null,
+      // El mostrador ya habló con el cliente: queda confirmado
+      confirmado_at: opts.origen === 'mostrador' ? new Date().toISOString() : null,
+      confirmado_por: opts.origen === 'mostrador' ? 'panel' : null,
     })
     .select('id, numero')
     .single();

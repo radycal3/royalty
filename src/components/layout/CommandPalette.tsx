@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, CornerDownLeft, Search } from 'lucide-react'
-import { ALL_NAV } from './nav'
+import { navPara } from './nav'
 import { EVT_OPEN_SEARCH } from './Sidebar'
 
 // Buscador rápido: ⌘K / Ctrl+K desde cualquier pantalla admin.
@@ -16,7 +16,8 @@ function normalizar(s: string) {
     .replace(/[̀-ͯ]/g, '')
 }
 
-export default function CommandPalette() {
+export default function CommandPalette({ rol }: { rol?: string | null }) {
+  const ALL_NAV = navPara(rol)
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')

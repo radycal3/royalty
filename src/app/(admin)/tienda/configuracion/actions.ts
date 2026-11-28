@@ -163,6 +163,7 @@ export async function guardarConfigTienda(c: TiendaConfig): Promise<{ ok: true }
     pago_efectivo: !!c.pago_efectivo,
     pago_transferencia: !!c.pago_transferencia,
     pago_mercadopago: !!c.pago_mercadopago,
+    requiere_confirmacion: c.requiere_confirmacion !== false,
     transferencia_alias: t(c.transferencia_alias, 60),
     transferencia_cbu: cbu,
     transferencia_titular: t(c.transferencia_titular, 80),

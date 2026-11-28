@@ -79,7 +79,7 @@ export default function Carrito({
               type="button"
               disabled={!puedePedir || hayErrores || falta > 0}
               onClick={onContinuar}
-              className="flex h-12 w-full items-center justify-center rounded-full bg-ink text-[15px] font-semibold text-white transition-all active:scale-[0.98] disabled:opacity-40"
+              className="rb-oro flex h-12 w-full items-center justify-center rounded-full text-[15px] font-bold transition-all active:scale-[0.98] disabled:opacity-40"
             >
               {puedePedir ? 'Continuar' : 'La tienda está cerrada'}
             </button>
@@ -89,7 +89,7 @@ export default function Carrito({
     >
       {lineas.length === 0 ? (
         <div className="flex flex-col items-center py-12 text-center">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-bg text-gold-dark">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full border border-gold/30 bg-gold/10 text-gold">
             <ShoppingBag className="h-6 w-6" />
           </span>
           <p className="mt-4 font-display text-2xl text-text-primary">Tu pedido está vacío</p>
@@ -101,7 +101,7 @@ export default function Carrito({
             <li key={it.key} className="flex gap-3 py-4">
               {p.imagen_url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.imagen_url} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" />
+                <img src={p.imagen_url} alt="" loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-xl object-cover ring-1 ring-gold/15" />
               )}
               <div className="min-w-0 flex-1">
                 <button type="button" onClick={() => onEditar(it)} className="text-left">
@@ -120,12 +120,12 @@ export default function Carrito({
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <Stepper chico valor={it.cantidad} min={1} max={50} onChange={(n) => onCantidad(it.key, n)} etiqueta={p.nombre} />
                   <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-semibold tabular-nums text-text-primary">{l.ok ? formatPesos(l.total) : '—'}</span>
+                    <span className="text-[15px] font-semibold tabular-nums text-gold-light">{l.ok ? formatPesos(l.total) : '—'}</span>
                     <button
                       type="button"
                       onClick={() => onQuitar(it.key)}
                       aria-label={`Quitar ${p.nombre}`}
-                      className="rounded-full p-2 text-text-muted transition-colors hover:bg-negative-bg hover:text-negative"
+                      className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-negative-bg hover:text-negative"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

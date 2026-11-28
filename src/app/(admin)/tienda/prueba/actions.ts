@@ -78,6 +78,9 @@ export async function borrarPrueba(): Promise<{ ok: true; borrados: number } | {
     // Movimientos de caja ligados a pedidos de prueba (si se cobraron)
     const { error: eCaja } = await admin.from('caja_movimientos').delete().in('pedido_id', ids);
     if (eCaja) return { ok: false, mensaje: `No se pudieron borrar cobros de prueba: ${eCaja.message}. Si quedaron en una caja ya cerrada, no se pueden borrar.` };
+    // Efectivo de prueba recibido del cadete por viaje (pedidos_ref)
+    const { error: eRef } = await admin.from('caja_movimientos').delete().overlaps('pedidos_ref', ids);
+    if (eRef) return { ok: false, mensaje: `No se pudo borrar el efectivo de prueba recibido: ${eRef.message}. Si quedó en una caja ya cerrada, no se puede borrar.` };
     const imps = (peds || []).map((p) => p.importacion_id).filter(Boolean) as string[];
     if (imps.length) await admin.from('importaciones').delete().in('id', imps);
     const { error } = await admin.from('tienda_pedidos').delete().in('id', ids);

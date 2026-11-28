@@ -37,7 +37,7 @@ export default function CadetesTiendaPage() {
       setDatos(d);
       setPosiciones(d.posiciones);
       setBorradores(
-        Object.fromEntries(d.rendicion.map((r) => [r.equipo_id, { rendido: r.rendicion?.rendido ?? null, nota: r.rendicion?.nota ?? '' }]))
+        Object.fromEntries(d.rendicion.map((r) => [r.equipo_id, { rendido: r.rendicion?.rendido != null ? Math.abs(r.rendicion.rendido) : null, nota: r.rendicion?.nota ?? '' }]))
       );
       setError(null);
     } catch (e) {
@@ -84,6 +84,7 @@ export default function CadetesTiendaPage() {
       viajes: r.reduce((a, x) => a + x.viajes, 0),
       pago: r.reduce((a, x) => a + x.pago, 0),
       efectivo: r.reduce((a, x) => a + x.efectivo, 0),
+      entregado: r.reduce((a, x) => a + x.entregado, 0),
       saldo: r.reduce((a, x) => a + x.saldo, 0),
       royals: r.reduce((a, x) => a + x.royals, 0),
     };
@@ -120,7 +121,8 @@ export default function CadetesTiendaPage() {
     const b = borradores[f.equipo_id];
     if (!b || b.rendido == null) return show('Indicá cuánto rindió', 'error');
     setOcupado('r' + f.equipo_id);
-    const r = await guardarRendicion({ equipoId: f.equipo_id, fecha, rendido: b.rendido, nota: b.nota || null });
+    // El input es siempre un monto positivo; si el saldo es negativo, es lo que el local le pagó
+    const r = await guardarRendicion({ equipoId: f.equipo_id, fecha, rendido: (f.saldo < 0 ? -1 : 1) * b.rendido, nota: b.nota || null });
     setOcupado(null);
     if (!r.ok) return show(r.mensaje, 'error');
     show(`Rendición de ${f.nombre} guardada`);
@@ -239,8 +241,8 @@ export default function CadetesTiendaPage() {
             </SeccionTitulo>
 
             <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatCard emphasis label="A rendir (total)" value={formatARS(Math.max(0, totales.saldo))} hint={totales.saldo < 0 ? `Hay que pagar ${formatARS(-totales.saldo)}` : 'efectivo − pagos'} />
-              <StatCard label="Efectivo cobrado" value={formatARS(totales.efectivo)} hint={`${totales.entregas} entregas`} />
+              <StatCard emphasis label="A rendir (total)" value={formatARS(Math.max(0, totales.saldo))} hint={totales.saldo < 0 ? `El local paga ${formatARS(-totales.saldo)}` : 'cobrado − entregado − pagos'} />
+              <StatCard label="Efectivo cobrado" value={formatARS(totales.efectivo)} hint={`${totales.entregas} entregas · ya entregado ${formatARS(totales.entregado)}`} />
               <StatCard label="Pago a cadetes" value={formatARS(totales.pago)} hint={`${totales.viajes} viajes · base ${formatARS(datos.tarifa.base)}`} />
               <StatCard label="Royals ganadas" value={totales.royals} tone="gold" icon={<Crown className="h-4 w-4" />} hint={`1 cada ${datos.tarifa.viajesPorRoyal} viajes`} />
             </div>
@@ -252,7 +254,7 @@ export default function CadetesTiendaPage() {
             ) : (
               <Card padded={false} className="overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] text-sm">
+                  <table className="w-full min-w-[960px] text-sm">
                     <thead>
                       <tr className="border-b border-border bg-surface-alt text-left">
                         <th className="px-4 py-3">Cadete</th>
@@ -260,7 +262,8 @@ export default function CadetesTiendaPage() {
                         <th className="px-3 py-3 text-right">Viajes</th>
                         <th className="px-3 py-3 text-right">Pago</th>
                         <th className="px-3 py-3 text-right">Efectivo</th>
-                        <th className="px-3 py-3 text-right">A rendir</th>
+                        <th className="px-3 py-3 text-right">Ya entregó</th>
+                        <th className="px-3 py-3 text-right">Saldo</th>
                         <th className="px-3 py-3">Rindió</th>
                         <th className="px-3 py-3">Nota</th>
                         <th className="px-4 py-3" />
@@ -269,8 +272,9 @@ export default function CadetesTiendaPage() {
                     <tbody>
                       {datos.rendicion.map((f) => {
                         const b = borradores[f.equipo_id] || { rendido: null, nota: '' };
-                        const dif = b.rendido != null ? b.rendido - f.saldo : null;
-                        const guardado = f.rendicion && f.rendicion.rendido === b.rendido && (f.rendicion.nota || '') === b.nota;
+                        const signo = f.saldo < 0 ? -1 : 1;
+                        const dif = b.rendido != null ? signo * b.rendido - f.saldo : null;
+                        const guardado = f.rendicion && b.rendido != null && f.rendicion.rendido === signo * b.rendido && (f.rendicion.nota || '') === b.nota;
                         return (
                           <tr key={f.equipo_id} className="border-b border-border/60 last:border-0 align-top">
                             <td className="px-4 py-3">
@@ -285,19 +289,27 @@ export default function CadetesTiendaPage() {
                             <td className="px-3 py-3 text-right tabular-nums">{f.viajes}</td>
                             <td className="px-3 py-3 text-right tabular-nums">{formatARS(f.pago)}</td>
                             <td className="px-3 py-3 text-right tabular-nums">{formatARS(f.efectivo)}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-text-secondary">{f.entregado ? formatARS(f.entregado) : '—'}</td>
                             <td className={`px-3 py-3 text-right font-semibold tabular-nums ${f.saldo < 0 ? 'text-negative' : 'text-text-primary'}`}>
-                              {f.saldo < 0 ? `Pagarle ${formatARS(-f.saldo)}` : formatARS(f.saldo)}
+                              {f.saldo < 0 ? `El local le paga ${formatARS(-f.saldo)}` : `Rinde ${formatARS(f.saldo)}`}
                             </td>
                             <td className="w-36 px-3 py-2">
                               <InputPesos
                                 value={b.rendido}
                                 onChange={(v) => setBorradores((m) => ({ ...m, [f.equipo_id]: { ...b, rendido: v } }))}
-                                placeholder={f.saldo > 0 ? String(Math.round(f.saldo)) : '0'}
-                                ariaLabel={`Rindió ${f.nombre}`}
+                                placeholder={String(Math.round(Math.abs(f.saldo)))}
+                                ariaLabel={f.saldo < 0 ? `Le pagaste a ${f.nombre}` : `Rindió ${f.nombre}`}
                               />
+                              {f.saldo < 0 && <p className="mt-1 text-[11px] text-text-muted">Lo que le pagaste</p>}
                               {dif != null && Math.round(dif) !== 0 && (
                                 <p className={`mt-1 text-[11px] font-semibold ${dif < 0 ? 'text-negative' : 'text-positive'}`}>
-                                  {dif < 0 ? `Faltan ${formatARS(-dif)}` : `Sobran ${formatARS(dif)}`}
+                                  {f.saldo < 0
+                                    ? dif > 0
+                                      ? `Falta pagarle ${formatARS(dif)}`
+                                      : `Le pagaste ${formatARS(-dif)} de más`
+                                    : dif < 0
+                                      ? `Faltan ${formatARS(-dif)}`
+                                      : `Sobran ${formatARS(dif)}`}
                                 </p>
                               )}
                               {dif != null && Math.round(dif) === 0 && <p className="mt-1 text-[11px] font-semibold text-positive">Cierra justo</p>}
@@ -334,6 +346,7 @@ export default function CadetesTiendaPage() {
                         <td className="px-3 py-3 text-right tabular-nums">{totales.viajes}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{formatARS(totales.pago)}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{formatARS(totales.efectivo)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{formatARS(totales.entregado)}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{formatARS(totales.saldo)}</td>
                         <td colSpan={3} />
                       </tr>
@@ -343,7 +356,7 @@ export default function CadetesTiendaPage() {
               </Card>
             )}
             <p className="mt-3 text-xs leading-relaxed text-text-muted">
-              Pago = máximo entre la base mínima ({formatARS(datos.tarifa.base)}) y viajes × {formatARS(datos.tarifa.valorViaje)}, con la tarifa vigente en Configuración. «A rendir» es el efectivo que cobró menos lo que se queda como pago. Para que los costos de cadetería entren al dashboard, cargá la semana en Cadetes (se puede traer desde la tienda).
+              Pago = máximo entre la base mínima ({formatARS(datos.tarifa.base)}) y viajes × {formatARS(datos.tarifa.valorViaje)}, con la tarifa vigente en Configuración. «Saldo» = efectivo cobrado − lo que ya entregó por viaje (en el centro de pedidos) − su pago. Si es negativo, el local le paga la diferencia. Para que los costos de cadetería entren al dashboard, cargá la semana en Cadetes (se puede traer desde la tienda).
             </p>
           </section>
         </>

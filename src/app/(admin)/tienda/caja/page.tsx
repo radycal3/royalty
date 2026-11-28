@@ -326,7 +326,7 @@ export default function CajaPage() {
                 <Bike className="h-5 w-5 text-gold-dark" /> Efectivo de cadetes
               </h2>
               <p className="mb-3 text-xs text-text-muted">
-                Lo que cobraron en efectivo en sus envíos. Entra a la caja cuando se guarda su rendición (efectivo − su pago).
+                Lo que cobraron en efectivo en sus envíos. Lo que traen en cada vuelta entra como ingreso en efectivo («Recibí el efectivo» en el centro de pedidos); el resto entra con su rendición de la noche (cobrado − entregado − su pago, puede ser negativa).
               </p>
               {estado.efectivoCadetes.length === 0 && estado.rendiciones.length === 0 ? (
                 <p className="text-sm text-text-muted">Sin envíos en efectivo en este turno.</p>
@@ -338,9 +338,14 @@ export default function CajaPage() {
                         <span className="font-semibold text-text-primary">{c.nombre}</span>
                         <span className="ml-1 text-xs text-text-muted">
                           {c.pedidos} envío{c.pedidos === 1 ? '' : 's'} · cobró {formatPesos(c.efectivo)}
+                          {c.entregado > 0 ? ` · ya entregó ${formatPesos(c.entregado)}` : ''}
                         </span>
                       </span>
-                      {c.rendido != null ? <Badge color="green">Rindió {formatPesos(c.rendido)}</Badge> : <Badge color="yellow">Sin rendir</Badge>}
+                      {c.rendido != null ? (
+                        <Badge color="green">{c.rendido < 0 ? `Se le pagó ${formatPesos(-c.rendido)}` : `Rindió ${formatPesos(c.rendido)}`}</Badge>
+                      ) : (
+                        <Badge color="yellow">Sin rendir</Badge>
+                      )}
                     </li>
                   ))}
                   {estado.rendiciones
@@ -348,7 +353,7 @@ export default function CajaPage() {
                     .map((r2) => (
                       <li key={`r-${r2.equipo_id}-${r2.fecha}`} className="flex items-center justify-between py-2.5 text-sm">
                         <span className="font-semibold text-text-primary">{r2.nombre}</span>
-                        <Badge color="green">Rindió {formatPesos(r2.rendido)}</Badge>
+                        <Badge color="green">{r2.rendido < 0 ? `Se le pagó ${formatPesos(-r2.rendido)}` : `Rindió ${formatPesos(r2.rendido)}`}</Badge>
                       </li>
                     ))}
                 </ul>

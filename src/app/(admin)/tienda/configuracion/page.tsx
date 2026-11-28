@@ -450,6 +450,19 @@ export default function ConfiguracionTiendaPage() {
           </Card>
         </section>
 
+        {/* ── Confirmación ──────────────────────────────────── */}
+        <section>
+          <SeccionTitulo>Confirmación del pedido</SeccionTitulo>
+          <Card>
+            <FilaToggle
+              titulo="Pedir confirmación por WhatsApp"
+              descripcion="Después de pedir, el cliente ve un botón para mandarte el pedido por WhatsApp (con su link de seguimiento y, si transfiere, el alias). En el centro de pedidos ves quién ya confirmó."
+              checked={c.requiere_confirmacion}
+              onChange={(v) => set('requiere_confirmacion', v)}
+            />
+          </Card>
+        </section>
+
         {/* ── Anuncio ───────────────────────────────────────── */}
         <section>
           <SeccionTitulo>Anuncio en la tienda</SeccionTitulo>

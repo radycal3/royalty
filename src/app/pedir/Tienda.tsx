@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Instagram, MapPin, Megaphone, ShoppingBag, X } from 'lucide-react';
+import { ChevronDown, Clock, Instagram, MapPin, Megaphone, ShoppingBag, Timer, X } from 'lucide-react';
 import { CrownMark } from '@/components/layout/Brand';
 import ProductoSheet from './ProductoSheet';
 import Carrito from './Carrito';
@@ -36,22 +36,23 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
   const stockTotal = p.presentaciones.length ? null : p.stock;
   const aviso = agotado ? null : avisoStock(stockTotal, umbral);
   const condiciones = describirCondiciones(p);
+  const cinta = badges[0] ?? p.etiqueta;
   return (
     <button
       type="button"
       onClick={onAbrir}
-      className={`group flex w-full gap-4 rounded-3xl border border-border bg-surface p-3 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)] active:scale-[0.99] ${
-        agotado ? 'opacity-60' : ''
+      className={`group relative flex w-full gap-4 overflow-hidden rounded-[26px] border border-border bg-gradient-to-br from-[#1b160f] via-surface to-[#100d09] p-3 text-left shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-0.5 hover:border-gold/40 hover:shadow-[var(--shadow-card-hover)] active:scale-[0.99] ${
+        agotado ? 'opacity-55' : ''
       }`}
     >
       <div className="flex min-w-0 flex-1 flex-col py-1 pl-1">
         {(p.etiqueta || badges.length > 0) && (
-          <div className="mb-1 flex flex-wrap gap-1">
+          <div className="mb-1.5 flex flex-wrap gap-1">
             {p.etiqueta && (
-              <span className="w-fit rounded-full bg-gold-bg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-dark">{p.etiqueta}</span>
+              <span className="w-fit rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-light">{p.etiqueta}</span>
             )}
             {badges.map((b) => (
-              <span key={b} className="w-fit rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gold-light">
+              <span key={b} className="rb-oro w-fit rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
                 {b}
               </span>
             ))}
@@ -61,29 +62,43 @@ function TarjetaProducto({ p, onAbrir, promos, umbral }: { p: ProductoTienda; on
         {p.descripcion && <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-text-muted">{p.descripcion}</p>}
         {condiciones && <p className="mt-1 text-[11px] font-medium text-text-muted">Solo {condiciones.replace(/^solo /, '')}</p>}
         <div className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-2">
-          {d.desde && <span className="text-xs text-text-muted">Desde</span>}
-          <span className="text-base font-semibold tabular-nums text-text-primary">{formatPesos(d.precio)}</span>
+          {d.desde && <span className="text-[11px] uppercase tracking-wider text-text-muted">Desde</span>}
+          <span className="font-display text-[22px] leading-none tabular-nums text-gold-light">{formatPesos(d.precio)}</span>
           {pct && (
             <>
               <span className="text-xs text-text-muted line-through tabular-nums">{formatPesos(d.original)}</span>
-              <span className="text-xs font-bold text-positive">{pct}% OFF</span>
+              <span className="rounded-full bg-positive-bg px-1.5 py-0.5 text-[11px] font-bold text-positive">{pct}% OFF</span>
             </>
           )}
           {agotado && <span className="text-xs font-semibold text-negative">Sin stock</span>}
           {aviso && <span className="text-xs font-semibold text-warning">{aviso}</span>}
         </div>
       </div>
-      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-surface-sunken sm:h-32 sm:w-32">
+      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-[20px] bg-surface-sunken ring-1 ring-gold/15 sm:h-32 sm:w-32">
         {p.imagen_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.imagen_url} alt={p.nombre} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+          <img
+            src={p.imagen_url}
+            alt={p.nombre}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
             <CrownMark className="h-10 w-10 opacity-40" />
           </div>
         )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+        {cinta && !agotado && (
+          <span className="rb-oro pointer-events-none absolute -right-8 top-3 w-28 rotate-45 py-0.5 text-center text-[9px] font-extrabold uppercase tracking-[0.18em]">
+            {badges.length ? 'Promo' : 'Top'}
+          </span>
+        )}
         {!agotado && (
-          <span className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-ink text-lg leading-none text-gold-light shadow-lg">+</span>
+          <span className="rb-oro absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full text-xl font-bold leading-none transition-transform duration-300 group-hover:scale-110 group-active:scale-90">
+            +
+          </span>
         )}
       </div>
     </button>
@@ -139,6 +154,7 @@ export default function Tienda({
   const [checkoutAbierto, setCheckoutAbierto] = useState(false);
   const [catActiva, setCatActiva] = useState(categorias[0]?.id);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [pulso, setPulso] = useState(0);
   const chipsRef = useRef<HTMLDivElement>(null);
 
   // Carrito persistido (se descartan productos que ya no existen)
@@ -241,6 +257,7 @@ export default function Tienda({
         medir('agregar', { producto_id: p.id, nombre: p.nombre, valor: l.ok ? l.total : precioDesde(p).precio * cant });
       }
       setProductoAbierto(null);
+      setPulso((n) => n + 1);
       setAviso(editando ? 'Producto actualizado' : `${p.nombre.split(':')[0].split('+')[0].trim()} agregado`);
       setEditando(null);
       setTimeout(() => setAviso(null), 1800);
@@ -253,91 +270,154 @@ export default function Tienda({
     [editando]
   );
 
+  const verCarta = () => {
+    const primera = categorias[0];
+    const el = primera ? document.getElementById(`cat-${primera.id}`) : null;
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const costoMin = config.delivery_habilitado && zonas.length > 0 ? Math.min(...zonas.map((z) => z.costo)) : null;
+
   return (
-    <div className="min-h-dvh bg-surface-alt pb-32">
-      {/* ── Hero ─────────────────────────────────────────────────────── */}
-      <header className="relative overflow-hidden bg-ink text-white">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-gold/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-gold/10 blur-3xl" />
-        <div className="relative mx-auto max-w-3xl px-5 pb-8 pt-8 sm:pt-12">
-          {prueba && (
-            <p className="mb-4 inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white">Modo prueba · los pedidos no son reales</p>
+    <div className="min-h-dvh pb-32">
+      {/* ── Hero cinematográfico ─────────────────────────────────────── */}
+      <header className="relative isolate overflow-hidden bg-ink text-white">
+        {/* Foto de fondo con Ken Burns, muy oscurecida */}
+        <div className="absolute inset-0 -z-10 overflow-hidden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/carta/cat-burgers.jpg"
+            alt=""
+            aria-hidden
+            fetchPriority="high"
+            decoding="async"
+            className="rb-kenburns h-full w-full object-cover opacity-45"
+          />
+          <div className="absolute inset-0 bg-[radial-gradient(90%_60%_at_50%_32%,rgb(5_4_3/0.35)_0%,rgb(5_4_3/0.82)_60%,#0d0b08_100%)]" />
+          <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-[#0d0b08]" />
+        </div>
+        {/* Halo dorado detrás del logo */}
+        <div className="rb-halo pointer-events-none absolute left-1/2 top-24 -z-10 h-80 w-80 -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgb(217_181_96/0.32)_0%,rgb(217_181_96/0.08)_45%,transparent_70%)] sm:top-28 sm:h-[26rem] sm:w-[26rem]" />
+
+        <div className="relative mx-auto flex max-w-3xl flex-col items-center px-5 pb-12 pt-7 text-center sm:pb-16 sm:pt-10">
+          {(prueba || mostrador) && (
+            <div className="mb-2 flex flex-wrap justify-center gap-2">
+              {prueba && (
+                <p className="inline-flex rounded-full bg-[#c2312b] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-lg">Modo prueba · los pedidos no son reales</p>
+              )}
+              {mostrador && (
+                <p className="rb-oro inline-flex rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider">Cargando un pedido de WhatsApp</p>
+              )}
+            </div>
           )}
-          {mostrador && (
-            <p className="mb-4 inline-flex rounded-full bg-gold px-3 py-1 text-xs font-bold uppercase tracking-wider text-ink">Modo mostrador</p>
-          )}
-          <div className="flex items-center gap-4">
+
+          {/* Logo grande con barrido de luz */}
+          <div className="rb-subir relative w-[min(76vw,340px)]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/carta/logo.png" alt="Royalty Burgers" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-white/15 sm:h-20 sm:w-20" />
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-gold">Smash burgers · Rosario</p>
-              <h1 className="font-display text-[40px] leading-none sm:text-5xl">{config.nombre}</h1>
+            <img
+              src="/carta/logo-royalty.jpg"
+              alt={config.nombre || 'Royalty Burgers'}
+              fetchPriority="high"
+              decoding="async"
+              className="block aspect-square w-full object-contain mix-blend-lighten"
+            />
+            <div aria-hidden className="rb-logo-brillo pointer-events-none absolute inset-0 overflow-hidden mix-blend-overlay">
+              <span />
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-2 text-[13px]">
+          <p className="rb-subir -mt-2 text-[11px] font-semibold uppercase tracking-[0.42em] text-gold [animation-delay:150ms]">Smash burgers · Rosario</p>
+          <h1 className="rb-subir mt-3 max-w-md font-display text-[34px] leading-[1.05] text-[#f5ecd9] [animation-delay:250ms] sm:text-5xl">
+            Smash burgers <em className="rb-texto-oro not-italic">dignas de la realeza</em>
+          </h1>
+
+          <div className="rb-subir mt-6 flex flex-wrap items-center justify-center gap-2 text-[13px] [animation-delay:380ms]">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold ${
-                abierta ? 'bg-positive/25 text-positive-bg' : 'bg-white/10 text-white/80'
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold backdrop-blur-md ${
+                abierta ? 'border-positive/40 bg-positive/10 text-positive' : 'border-white/15 bg-white/5 text-white/80'
               }`}
             >
-              <span className={`h-2 w-2 rounded-full ${abierta ? 'animate-pulse bg-positive-bg' : 'bg-white/40'}`} />
+              <span className={`h-2 w-2 rounded-full ${abierta ? 'animate-pulse bg-positive' : 'bg-white/40'}`} />
               {abierta ? 'Abierto ahora' : 'Cerrado'}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-white/80">
+            {config.delivery_habilitado && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/25 bg-black/30 px-3 py-1.5 text-[#f5ecd9] backdrop-blur-md">
+                <Timer className="h-3.5 w-3.5 text-gold" /> Delivery · ~{config.demora_min} min
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-white/75 backdrop-blur-md">
               <Clock className="h-3.5 w-3.5" /> {describirHorario(config.horarios)}
             </span>
-            {config.delivery_habilitado && zonas.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-white/80">
-                <MapPin className="h-3.5 w-3.5" /> Delivery desde {formatPesos(Math.min(...zonas.map((z) => z.costo)))}
+            {costoMin != null && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-white/75 backdrop-blur-md">
+                <MapPin className="h-3.5 w-3.5" /> Envío desde {formatPesos(costoMin)}
               </span>
             )}
           </div>
 
           {enPausa(config) && !mostrador && !prueba && (
-            <p className="mt-4 rounded-2xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold-light">
+            <p className="mt-5 max-w-md rounded-2xl border border-gold/30 bg-gold/10 px-4 py-3 text-sm text-gold-light backdrop-blur-md">
               Pausamos los pedidos por un rato{config.pausa_motivo ? `: ${config.pausa_motivo}` : ''}. Volvé en unos minutos.
             </p>
           )}
           {!abierta && !mostrador && !prueba && !enPausa(config) && (
-            <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white/80">
+            <p className="mt-5 max-w-md rounded-2xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white/80 backdrop-blur-md">
               {config.mensaje_cerrado}
               {config.aceptar_fuera_horario && <span className="mt-1 block text-gold-light">Podés dejar tu pedido igual: lo preparamos apenas abrimos.</span>}
             </p>
           )}
+
+          <button
+            type="button"
+            onClick={verCarta}
+            className="rb-oro rb-subir group mt-7 inline-flex min-h-12 items-center gap-2 rounded-full px-7 text-[15px] font-bold tracking-wide transition-transform [animation-delay:500ms] active:scale-[0.97]"
+          >
+            Ver la carta <ChevronDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" />
+          </button>
         </div>
+
+        {/* Lord Aurelius cruza una vez y se queda en la esquina */}
+        <div aria-hidden className="rb-lord pointer-events-none absolute bottom-2 right-1 w-[4.5rem] opacity-90 sm:bottom-6 sm:right-8 sm:w-36 sm:opacity-100">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/carta/lord-aurelius-moto.png" alt="" decoding="async" className="w-full" />
+        </div>
+        <div className="pointer-events-none absolute inset-x-8 bottom-0 h-px bg-gradient-to-r from-transparent via-gold/50 to-transparent" />
       </header>
 
       {/* ── Anuncio ──────────────────────────────────────────────────── */}
       {anuncioVisible && (config.anuncio_titulo || config.anuncio_texto) && (
-        <div className="mx-auto max-w-3xl px-4 pt-4">
-          <div className="relative flex gap-3 rounded-2xl border border-gold/30 bg-gold-bg px-4 py-3 pr-10">
-            <Megaphone className="mt-0.5 h-5 w-5 shrink-0 text-gold-dark" />
+        <div className="mx-auto max-w-3xl px-4 pt-5">
+          <div className="relative flex gap-3 rounded-2xl border border-gold/30 bg-gradient-to-r from-gold-bg to-surface px-4 py-3 pr-11">
+            <Megaphone className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
             <div>
               {config.anuncio_titulo && <p className="text-sm font-semibold text-text-primary">{config.anuncio_titulo}</p>}
               {config.anuncio_texto && <p className="text-sm text-text-secondary">{config.anuncio_texto}</p>}
             </div>
-            <button onClick={() => setAnuncioVisible(false)} aria-label="Cerrar anuncio" className="absolute right-2 top-2 rounded-full p-1.5 text-text-muted hover:bg-surface/60">
+            <button
+              onClick={() => setAnuncioVisible(false)}
+              aria-label="Cerrar anuncio"
+              className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full text-text-muted hover:bg-white/5 hover:text-text-primary"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
       )}
 
-      {/* ── Categorías ───────────────────────────────────────────────── */}
-      <nav className="sticky top-0 z-30 border-b border-border/70 bg-surface-alt/90 backdrop-blur-md" aria-label="Categorías">
+      {/* ── Categorías (vidrio) ──────────────────────────────────────── */}
+      <nav className="sticky top-0 z-30 border-b border-gold/15 bg-[#0d0b08]/75 backdrop-blur-xl backdrop-saturate-150" aria-label="Categorías">
         <div ref={chipsRef} className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {categorias.map((c) => (
             <a
               key={c.id}
               href={`#cat-${c.id}`}
               data-cat={c.id}
+              aria-current={catActiva === c.id ? 'true' : undefined}
               onClick={(e) => {
                 e.preventDefault();
                 document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
-              className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition-all ${
-                catActiva === c.id ? 'bg-ink text-white shadow-sm' : 'bg-surface text-text-secondary ring-1 ring-border hover:text-text-primary'
+              className={`flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm font-semibold transition-all duration-300 ${
+                catActiva === c.id ? 'rb-oro' : 'bg-white/[0.04] text-text-secondary ring-1 ring-white/10 hover:text-text-primary hover:ring-gold/40'
               }`}
             >
               {c.nombre}
@@ -347,15 +427,18 @@ export default function Tienda({
       </nav>
 
       {/* ── Carta ────────────────────────────────────────────────────── */}
-      <div className="mx-auto max-w-3xl space-y-10 px-4 pt-6">
+      <div className="mx-auto max-w-3xl space-y-12 px-4 pt-8">
         {categorias.length === 0 && <p className="py-16 text-center text-text-muted">La carta se está actualizando. Volvé en un rato.</p>}
         {categorias.map((c) => (
           <section key={c.id} id={`cat-${c.id}`} className="scroll-mt-20">
-            <h2 className="mb-4 font-display text-[32px] leading-none text-text-primary">{c.nombre}</h2>
+            <div className="mb-5 flex items-end gap-3">
+              <h2 className="font-display text-[34px] leading-none text-text-primary">{c.nombre}</h2>
+              <span className="mb-2 h-px flex-1 bg-gradient-to-r from-gold/50 to-transparent" />
+            </div>
             <div className="space-y-6">
               {agrupar(c.productos).map((g) => (
                 <div key={g.grupo ?? 'todos'}>
-                  {g.grupo && <h3 className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-gold-dark">{g.grupo}</h3>}
+                  {g.grupo && <h3 className="mb-3 text-[11px] font-bold uppercase tracking-[0.28em] text-gold">{g.grupo}</h3>}
                   <div className="grid gap-3 md:grid-cols-2">
                     {g.productos.map((p) => (
                       <TarjetaProducto
@@ -376,8 +459,9 @@ export default function Tienda({
           </section>
         ))}
 
-        <footer className="flex flex-col items-center gap-3 border-t border-border pb-6 pt-10 text-center text-xs text-text-muted">
+        <footer className="flex flex-col items-center gap-3 border-t border-gold/15 pb-6 pt-10 text-center text-xs text-text-muted">
           <CrownMark className="h-7 w-7" />
+          <p className="font-display text-lg text-gold-light">Hecho para la realeza</p>
           <p>
             {config.direccion} ·{' '}
             <a className="underline-offset-2 hover:underline" href={linkWhatsApp(config.whatsapp, 'Hola Royalty!')} target="_blank" rel="noreferrer">
@@ -397,7 +481,7 @@ export default function Tienda({
 
       {/* ── Aviso flotante ───────────────────────────────────────────── */}
       {aviso && (
-        <div role="status" className="fixed left-1/2 top-4 z-[60] -translate-x-1/2 animate-toast-in rounded-full bg-ink px-4 py-2 text-sm font-medium text-white shadow-[var(--shadow-pop)]">
+        <div role="status" className="fixed left-1/2 top-4 z-[60] -translate-x-1/2 animate-toast-in rounded-full border border-gold/30 bg-[#16120d]/95 px-4 py-2 text-sm font-medium text-[#f5ecd9] shadow-[var(--shadow-pop)] backdrop-blur-md">
           {aviso}
         </div>
       )}
@@ -407,16 +491,19 @@ export default function Tienda({
         <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
+            key={pulso}
             onClick={() => setCarritoAbierto(true)}
-            className="mx-auto flex h-14 w-full max-w-3xl animate-fade-up items-center justify-between rounded-full bg-ink px-3 pl-3 pr-6 text-white shadow-[0_18px_40px_-12px_rgb(21_18_14/0.7)] ring-1 ring-gold/30 transition-transform active:scale-[0.98]"
+            className={`mx-auto flex h-16 w-full max-w-3xl animate-fade-up items-center justify-between rounded-full border border-gold/35 bg-[#0a0806]/90 pl-2.5 pr-2.5 text-[#f5ecd9] shadow-[0_18px_40px_-12px_rgb(0_0_0/0.9)] backdrop-blur-xl transition-transform active:scale-[0.98] ${
+              pulso ? 'rb-pulso-oro' : ''
+            }`}
           >
             <span className="flex items-center gap-3">
-              <span className="flex h-9 min-w-9 items-center justify-center rounded-full bg-gold px-2 text-sm font-bold text-ink">{cantidad}</span>
+              <span className={`rb-oro flex h-11 min-w-11 items-center justify-center rounded-full px-2 text-base font-extrabold tabular-nums ${pulso ? 'rb-bump' : ''}`}>{cantidad}</span>
               <span className="flex items-center gap-2 text-[15px] font-semibold">
-                <ShoppingBag className="h-4 w-4 text-gold-light" /> Ver pedido
+                <ShoppingBag className="h-4 w-4 text-gold" /> Ver pedido
               </span>
             </span>
-            <span className="text-[15px] font-semibold tabular-nums">{formatPesos(total)}</span>
+            <span className="rounded-full bg-white/[0.06] px-4 py-2.5 font-display text-xl leading-none tabular-nums text-gold-light">{formatPesos(total)}</span>
           </button>
         </div>
       )}

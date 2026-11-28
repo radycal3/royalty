@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -42,8 +42,11 @@ import {
   duplicarPedido,
   guardarEtiquetas,
   guardarNotaInterna,
+  deshacerEfectivoCadete,
+  marcarConfirmado,
   marcarPagado,
   moverPedidos,
+  recibirEfectivoCadete,
   obtenerTablero,
   reintentarVolcado,
   type CadeteActivo,
@@ -60,6 +63,7 @@ import { ModalArmarViaje, ModalAvisarClientes } from './ArmarViaje';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
+import PanelEfectivoCadetes, { ConfirmacionCtx, efectivoDelViaje } from './EfectivoCadetes';
 
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -439,6 +443,7 @@ export default function CentroPedidosPage() {
   const esHoy = !!tablero && tablero.fecha === tablero.hoy;
 
   return (
+    <ConfirmacionCtx.Provider value={tablero?.requiereConfirmacion ?? true}>
     <div className="space-y-5 pb-10">
       <Toast />
       <PageHeader
@@ -512,7 +517,7 @@ export default function CentroPedidosPage() {
             </Link>
             <a href="/pedir?mostrador=1" target="_blank" rel="noopener noreferrer">
               <Button variant="gold">
-                <Plus className="h-4 w-4" /> Nuevo pedido
+                <Plus className="h-4 w-4" /> Cargar pedido de WhatsApp
               </Button>
             </a>
           </div>
@@ -587,6 +592,19 @@ export default function CentroPedidosPage() {
             </Link>
           </div>
         </div>
+      )}
+
+      {/* Efectivo que traen los cadetes al volver */}
+      {tablero && (
+        <PanelEfectivoCadetes
+          pedidos={tablero.pedidos}
+          noche={tablero.fecha}
+          ocupado={ocupado === 'efectivo'}
+          onRecibir={(cadeteId, ids, monto) =>
+            void ejecutar('efectivo', () => recibirEfectivoCadete(cadeteId, ids, monto), `Recibiste ${formatPesos(monto)} ✓`)
+          }
+          onDeshacer={(ids) => void ejecutar('efectivo', () => deshacerEfectivoCadete(ids), 'Recepción deshecha')}
+        />
       )}
 
       {/* Búsqueda, filtros y selección */}
@@ -747,6 +765,7 @@ export default function CentroPedidosPage() {
         onCobrar={(medio) => detalle && ejecutar(detalle.id, () => cobrarPedido(detalle.id, medio), 'Cobro registrado en caja')}
         onDevolver={() => detalle && ejecutar(detalle.id, () => devolverCobro(detalle.id), 'Devolución registrada en caja')}
         onEtiquetas={(lista) => detalle && ejecutar(detalle.id, () => guardarEtiquetas(detalle.id, lista))}
+        onConfirmar={() => detalle && ejecutar(detalle.id, () => marcarConfirmado(detalle.id), 'Pedido confirmado')}
         onImprimir={(formato) => detalle && imprimir(detalle, formato)}
         onCompartir={() => detalle && setAvisar([detalle.id])}
         totalParadas={detalle?.cadete_id ? viajes.find((v) => v.cadete_id === detalle.cadete_id)?.paradas.length ?? 0 : 0}
@@ -833,6 +852,7 @@ export default function CentroPedidosPage() {
         }}
       />
     </div>
+    </ConfirmacionCtx.Provider>
   );
 }
 
@@ -882,6 +902,8 @@ function TarjetaPedido({
   const tonoMin = !abiertoAun ? 'text-text-muted' : min > 25 ? 'text-negative' : min > 15 ? 'text-warning' : 'text-text-muted';
   const unidades = p.items.reduce((a, i) => a + i.cantidad, 0);
   const pideCadete = sig?.estado === 'en_camino';
+  const requiereConf = useContext(ConfirmacionCtx);
+  const esperandoOk = requiereConf && !p.confirmado_at && p.origen !== 'mostrador' && (p.estado === 'nuevo' || p.estado === 'preparando');
 
   return (
     <article
@@ -947,6 +969,16 @@ function TarjetaPedido({
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <BadgePago p={p} />
+          {esperandoOk && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-semibold text-warning" title="Todavía no mandó el WhatsApp de confirmación">
+              <Clock className="h-3 w-3" /> Esperando OK
+            </span>
+          )}
+          {requiereConf && p.confirmado_at && p.origen !== 'mostrador' && abiertoAun && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-positive-bg px-2 py-0.5 text-[11px] font-semibold text-positive" title={`Confirmó ${p.confirmado_por === 'panel' ? 'desde el panel' : 'por WhatsApp'} a las ${hora(p.confirmado_at)}`}>
+              <Check className="h-3 w-3" strokeWidth={3} /> Confirmó
+            </span>
+          )}
           {p.cadete_nombre && (
             <span className="inline-flex items-center gap-1 rounded-full bg-gold-bg px-2 py-0.5 text-[11px] font-semibold text-gold-dark">
               <Bike className="h-3 w-3" /> {p.cadete_nombre}
@@ -968,6 +1000,9 @@ function TarjetaPedido({
 
       {sig && !seleccionable && (
         <div className="mt-3 space-y-2 border-t border-border/70 px-3.5 py-2.5">
+          {esperandoOk && p.estado === 'nuevo' && (
+            <p className="text-[11px] text-warning">Todavía no confirmó por WhatsApp</p>
+          )}
           {pideCadete && (
             <select
               value={cadeteSel}
@@ -1036,6 +1071,7 @@ function ColumnaEnCamino({
         const orden = [...ps].sort((a, b) => (a.orden_ruta ?? 999) - (b.orden_ruta ?? 999));
         const r = cad !== 'sin' ? rutas[cad] : undefined;
         const nombre = ps[0].cadete_nombre ?? 'Sin cadete';
+        const ef = efectivoDelViaje(ps);
         return (
           <div key={cad} className="space-y-2">
             <div className="flex items-center justify-between gap-2 px-1 pt-1">
@@ -1048,6 +1084,12 @@ function ColumnaEnCamino({
                 {r ? ` · ~${minutos(r.etaTotal)} min` : ''}
               </span>
             </div>
+            {ef.cobra > 0 && (
+              <p className="mx-1 flex items-center gap-1.5 rounded-lg bg-gold-bg/70 px-2 py-1 text-[11px] font-semibold text-gold-dark">
+                <Wallet className="h-3 w-3" /> Cobra en efectivo {formatPesos(ef.cobra)}
+                {ef.cambio > 0 ? ` · lleva cambio ${formatPesos(ef.cambio)}` : ''}
+              </p>
+            )}
             {orden.map((p, i) =>
               render(p, {
                 parada: p.orden_ruta ?? (orden.length > 1 ? i + 1 : null),
@@ -1093,6 +1135,7 @@ function DetallePedido({
   onCobrar,
   onDevolver,
   onEtiquetas,
+  onConfirmar,
   onImprimir,
   onCompartir,
   totalParadas,
@@ -1114,6 +1157,7 @@ function DetallePedido({
   onCobrar: (medio: 'efectivo' | 'transferencia' | 'mercadopago') => void;
   onDevolver: () => void;
   onEtiquetas: (lista: string[]) => void;
+  onConfirmar: () => void;
   onImprimir: (formato: 'comanda' | 'ticket') => void;
   onCompartir: () => void;
   totalParadas: number;
@@ -1125,6 +1169,7 @@ function DetallePedido({
   const [origen, setOrigen] = useState('');
   useEffect(() => setNota(p?.notas_internas ?? ''), [p?.id, p?.notas_internas]);
   useEffect(() => setOrigen(window.location.origin), []);
+  const requiereConf = useContext(ConfirmacionCtx);
 
   // Conservar el último pedido mientras se anima el cierre
   const ultimo = useRef<PedidoTablero | null>(null);
@@ -1164,9 +1209,31 @@ function DetallePedido({
           </div>
         )}
 
+        {/* Confirmación del cliente por WhatsApp */}
+        {d.origen !== 'mostrador' && d.estado !== 'cancelado' && (requiereConf || d.confirmado_at) && (
+          d.confirmado_at ? (
+            <p className="flex items-center gap-2 rounded-xl border border-positive/25 bg-positive-bg px-3.5 py-2.5 text-sm text-positive">
+              <Check className="h-4 w-4" strokeWidth={3} />
+              Confirmó {d.confirmado_por === 'panel' ? 'desde el panel' : 'por WhatsApp'} a las {hora(d.confirmado_at)}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-bg px-3.5 py-2.5">
+              <p className="flex items-center gap-2 text-sm font-semibold text-warning">
+                <Clock className="h-4 w-4" /> Esperando el OK por WhatsApp
+              </p>
+              <Button size="sm" variant="secondary" loading={ocupado} onClick={onConfirmar}>
+                <Check className="h-3.5 w-3.5" /> Marcar confirmado
+              </Button>
+            </div>
+          )
+        )}
+
         {/* Acción principal */}
         {sig && (
           <div className="rounded-2xl border border-border bg-surface-alt p-4">
+            {d.estado === 'nuevo' && requiereConf && !d.confirmado_at && d.origen !== 'mostrador' && (
+              <p className="mb-2 text-xs text-warning">Todavía no confirmó por WhatsApp. Podés aceptarlo igual.</p>
+            )}
             {sig.estado === 'en_camino' && !d.cadete_id && <p className="mb-2 text-xs text-warning">Asigná un cadete para despacharlo.</p>}
             <Button
               variant={d.estado === 'nuevo' ? 'gold' : 'primary'}
@@ -1414,7 +1481,9 @@ function DetallePedido({
             {d.cobra_cadete && d.estado !== 'cancelado' ? (
               <p className="flex items-start gap-1.5 rounded-lg bg-surface-alt px-2.5 py-2 text-xs text-text-secondary">
                 <Bike className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                El efectivo lo cobra el cadete y entra a la caja con su rendición de la noche.
+                {d.efectivo_recibido_at
+                  ? `El cadete ya entregó este efectivo (${formatPesos(d.efectivo_recibido ?? d.total)} a las ${hora(d.efectivo_recibido_at)}).`
+                  : 'El efectivo lo cobra el cadete. Cuando vuelva, confirmalo en "Efectivo para recibir" arriba del tablero.'}
               </p>
             ) : d.cobro ? (
               <p className="flex items-center gap-1.5 text-xs text-text-secondary">

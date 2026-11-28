@@ -23,17 +23,17 @@ function Stepper({
 }) {
   const b = chico ? 'h-8 w-8' : 'h-11 w-11';
   return (
-    <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-0.5">
+    <div className="flex items-center gap-1 rounded-full border border-gold/35 bg-black/30 p-0.5">
       <button
         type="button"
         aria-label={`Quitar ${etiqueta}`}
         disabled={valor <= min}
         onClick={() => onChange(valor - 1)}
-        className={`${b} flex items-center justify-center rounded-full text-text-primary transition-colors hover:bg-surface-alt disabled:opacity-30`}
+        className={`${b} flex items-center justify-center rounded-full text-gold-light transition-all hover:bg-gold/15 active:scale-90 disabled:opacity-30`}
       >
         <Minus className="h-4 w-4" />
       </button>
-      <span className={`${chico ? 'w-5 text-sm' : 'w-7 text-base'} text-center font-semibold tabular-nums`} aria-live="polite">
+      <span className={`${chico ? 'w-5 text-sm' : 'w-7 text-base'} text-center font-semibold tabular-nums text-text-primary`} aria-live="polite">
         {valor}
       </span>
       <button
@@ -41,7 +41,7 @@ function Stepper({
         aria-label={`Agregar ${etiqueta}`}
         disabled={valor >= max}
         onClick={() => onChange(valor + 1)}
-        className={`${b} flex items-center justify-center rounded-full text-text-primary transition-colors hover:bg-surface-alt disabled:opacity-30`}
+        className={`${b} flex items-center justify-center rounded-full text-gold-light transition-all hover:bg-gold/15 active:scale-90 disabled:opacity-30`}
       >
         <Plus className="h-4 w-4" />
       </button>
@@ -170,16 +170,16 @@ export default function ProductoSheet({
               setIntento(true);
               if (linea?.ok) onAgregar(producto, selecciones, cantidad, nota.trim(), presentacionId);
             }}
-            className="flex h-12 flex-1 items-center justify-between gap-3 rounded-full bg-ink px-5 text-[15px] font-semibold text-white shadow-[0_10px_24px_-10px_rgb(21_18_14/0.6)] transition-all active:scale-[0.98] disabled:opacity-40"
+            className="rb-oro flex h-12 flex-1 items-center justify-between gap-3 rounded-full px-5 text-[15px] font-bold transition-all active:scale-[0.97] disabled:opacity-40"
           >
             <span>{agotado ? 'Sin stock' : !puedePedir ? 'Cerrado' : inicial ? 'Actualizar' : 'Agregar'}</span>
-            <span className="tabular-nums text-gold-light">{formatPesos(linea?.ok ? linea.total : base * cantidad)}</span>
+            <span className="tabular-nums">{formatPesos(linea?.ok ? linea.total : base * cantidad)}</span>
           </button>
         </div>
       }
     >
       {fotos.length > 0 ? (
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-sunken">
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-sunken sm:aspect-[16/10]">
           <div
             className="flex h-full w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             onScroll={(e) => {
@@ -189,49 +189,51 @@ export default function ProductoSheet({
           >
             {fotos.map((src, i) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={src + i} src={src} alt={i === 0 ? producto.nombre : `${producto.nombre} — foto ${i + 1}`} className="h-full w-full shrink-0 snap-center object-cover" />
+              <img key={src + i} src={src} alt={i === 0 ? producto.nombre : `${producto.nombre} — foto ${i + 1}`} decoding="async" className="h-full w-full shrink-0 snap-center object-cover" />
             ))}
           </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-b from-transparent via-surface/60 to-surface" aria-hidden />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/50 to-transparent" aria-hidden />
           {fotos.length > 1 && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-1.5" aria-hidden>
+            <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center gap-1.5" aria-hidden>
               {fotos.map((_, i) => (
-                <span key={i} className={`h-1.5 rounded-full transition-all ${i === foto ? 'w-5 bg-white' : 'w-1.5 bg-white/55'}`} />
+                <span key={i} className={`h-1.5 rounded-full transition-all ${i === foto ? 'w-5 bg-gold' : 'w-1.5 bg-white/45'}`} />
               ))}
             </div>
           )}
           <button
             onClick={onCerrar}
             aria-label="Cerrar"
-            className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-ink/70 text-white backdrop-blur"
+            className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md"
           >
             ✕
           </button>
         </div>
       ) : (
         <div className="flex justify-end px-4 pt-4">
-          <button onClick={onCerrar} aria-label="Cerrar" className="rounded-full p-2 text-text-muted hover:bg-surface-alt">
+          <button onClick={onCerrar} aria-label="Cerrar" className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted hover:bg-white/5">
             ✕
           </button>
         </div>
       )}
 
-      <div className="px-5 pb-5 pt-4">
+      <div className={`relative px-5 pb-5 ${fotos.length > 0 ? '-mt-10 pt-0' : 'pt-4'}`}>
         {(producto.etiqueta || badges.length > 0) && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {producto.etiqueta && (
-              <span className="inline-block rounded-full bg-gold-bg px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold-dark">{producto.etiqueta}</span>
+              <span className="inline-block rounded-full border border-gold/40 bg-gold/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold-light">{producto.etiqueta}</span>
             )}
             {badges.map((b) => (
-              <span key={b} className="inline-block rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-gold-light">
+              <span key={b} className="rb-oro inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                 {b}
               </span>
             ))}
           </div>
         )}
-        <h2 className="font-display text-[28px] leading-[1.1] text-text-primary">{producto.nombre}</h2>
+        <h2 className="font-display text-[32px] leading-[1.05] text-text-primary [text-shadow:0_2px_18px_rgb(0_0_0/0.6)]">{producto.nombre}</h2>
         <div className="mt-2 flex items-baseline gap-2">
           {!presElegida && desde.desde && <span className="text-sm text-text-muted">Desde</span>}
-          <span className="text-xl font-semibold tabular-nums text-text-primary">{formatPesos(base)}</span>
+          <span className="font-display text-[26px] leading-none tabular-nums text-gold-light">{formatPesos(base)}</span>
           {pct && (
             <>
               <span className="text-sm text-text-muted line-through tabular-nums">{formatPesos(original)}</span>
@@ -243,7 +245,7 @@ export default function ProductoSheet({
         {producto.descripcion && <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-text-secondary">{producto.descripcion}</p>}
         {condiciones && (
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-surface-alt px-3 py-2 text-[13px] text-text-secondary">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-gold-dark" /> <span>Este producto es {condiciones}.</span>
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-gold" /> <span>Este producto es {condiciones}.</span>
           </p>
         )}
 
@@ -254,7 +256,7 @@ export default function ProductoSheet({
                 <span className="block text-[15px] font-semibold text-text-primary">Elegí el tamaño</span>
                 <span className={`text-xs ${intento && !presElegida ? 'font-semibold text-negative' : 'text-text-muted'}`}>Elegí 1</span>
               </span>
-              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${presElegida ? 'bg-positive-bg text-positive' : 'bg-ink text-white'}`}>
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${presElegida ? 'bg-positive-bg text-positive' : 'border border-gold/40 bg-gold/10 text-gold-light'}`}>
                 {presElegida ? 'Listo' : 'Obligatorio'}
               </span>
             </legend>
@@ -271,10 +273,10 @@ export default function ProductoSheet({
                     aria-checked={elegida}
                     disabled={pr.sin_stock}
                     onClick={() => setPresentacionId(pr.id)}
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${elegida ? 'bg-gold-bg/50' : 'hover:bg-surface-alt'} disabled:opacity-45`}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${elegida ? 'bg-gold/[0.08]' : 'hover:bg-surface-alt'} disabled:opacity-45`}
                   >
                     <span className="flex items-center gap-3">
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${elegida ? 'border-ink bg-ink text-gold-light' : 'border-border-strong'}`}>
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${elegida ? 'rb-oro border-transparent' : 'border-border-strong'}`}>
                         {elegida && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
                       </span>
                       <span>
@@ -304,7 +306,7 @@ export default function ProductoSheet({
                   <span className={`text-xs ${falta ? 'font-semibold text-negative' : 'text-text-muted'}`}>{reglaTexto(o)}</span>
                 </span>
                 {o.min_sel > 0 && (
-                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${n >= o.min_sel ? 'bg-positive-bg text-positive' : 'bg-ink text-white'}`}>
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${n >= o.min_sel ? 'bg-positive-bg text-positive' : 'border border-gold/40 bg-gold/10 text-gold-light'}`}>
                     {n >= o.min_sel ? 'Listo' : 'Obligatorio'}
                   </span>
                 )}
@@ -333,12 +335,12 @@ export default function ProductoSheet({
                       aria-checked={c > 0}
                       disabled={it.sin_stock || lleno}
                       onClick={() => tocar(o, it.id)}
-                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${c ? 'bg-gold-bg/50' : 'hover:bg-surface-alt'} disabled:opacity-45`}
+                      className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${c ? 'bg-gold/[0.08]' : 'hover:bg-surface-alt'} disabled:opacity-45`}
                     >
                       <span className="flex items-center gap-3">
                         <span
                           className={`flex h-6 w-6 shrink-0 items-center justify-center border-2 transition-colors ${radio ? 'rounded-full' : 'rounded-lg'} ${
-                            c ? 'border-ink bg-ink text-gold-light' : 'border-border-strong'
+                            c ? 'rb-oro border-transparent' : 'border-border-strong'
                           }`}
                         >
                           {c > 0 && <Check className="h-3.5 w-3.5" strokeWidth={3} />}

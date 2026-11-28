@@ -55,7 +55,8 @@ export type NocheCadete = {
   royals: number;
   viajesPorRoyal: number;
   efectivoCobrado: number;
-  saldo: number; // efectivo − pago: >0 rinde al local, <0 el local le debe
+  entregado: number; // efectivo que ya dejó en el local durante la noche
+  saldo: number; // efectivo − entregado − pago: >0 rinde al local, <0 el local le paga
   detalle: { numero: number; km: number | null; viajes: number; pago: number; hora: string | null }[]; // reporte de viajes de la noche
 };
 
@@ -125,7 +126,7 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       .order('created_at'),
     admin
       .from('tienda_pedidos')
-      .select('numero, viajes, total, medio_pago, distancia_km, entregado_at')
+      .select('numero, viajes, total, medio_pago, distancia_km, entregado_at, efectivo_recibido, efectivo_recibido_at')
       .eq('cadete_id', cadete.id)
       .eq('estado', 'entregado')
       .eq('fecha_operativa', hoy),
@@ -153,6 +154,9 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
   const ent = (entregados.data || []) as any[];
   const viajes = ent.reduce((a, p) => a + num(p.viajes), 0);
   const efectivo = ent.filter((p) => p.medio_pago === 'efectivo').reduce((a, p) => a + num(p.total), 0);
+  const entregado = ent
+    .filter((p) => p.medio_pago === 'efectivo' && p.efectivo_recibido_at)
+    .reduce((a, p) => a + num(p.efectivo_recibido ?? p.total), 0);
   const pago = ent.length ? Math.max(baseMinima, viajes * valorViaje) : 0;
 
   return {
@@ -169,7 +173,8 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       royals: viajesPorRoyal > 0 ? Math.floor(viajes / viajesPorRoyal) : 0,
       viajesPorRoyal,
       efectivoCobrado: efectivo,
-      saldo: efectivo - pago,
+      entregado,
+      saldo: efectivo - entregado - pago,
       detalle: ent
         .map((p) => ({ numero: p.numero, km: p.distancia_km == null ? null : Number(p.distancia_km), viajes: num(p.viajes), pago: num(p.viajes) * valorViaje, hora: p.entregado_at }))
         .sort((a, b) => String(a.hora).localeCompare(String(b.hora))),

@@ -29,6 +29,12 @@ export type Seguimiento = {
   cupon: string | null;
   medio_pago: 'efectivo' | 'transferencia' | 'mercadopago';
   pagado: boolean;
+  // Confirmación por WhatsApp (el local marcha el pedido con ese OK)
+  requiere_confirmacion: boolean;
+  confirmado_at: string | null;
+  es_prueba: boolean;
+  // Datos para armar el mensaje de confirmación (solo del propio pedido)
+  transferencia_datos: { alias: string | null; cbu: string | null; titular: string | null };
   paga_con: number | null;
   transferencia: { alias: string | null; cbu: string | null; titular: string | null } | null;
   local: { nombre: string; lat: number; lng: number; whatsapp: string; direccion: string };
@@ -60,7 +66,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
   const { data: p } = await admin
     .from('tienda_pedidos')
     .select(
-      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id, orden_ruta'
+      'id, numero, estado, tipo_entrega, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_at, cancelado_motivo, cliente_nombre, direccion, lat, lng, subtotal, descuento, descuento_promos, envio, total, cupon_codigo, medio_pago, pagado, paga_con, cadete_id, orden_ruta, confirmado_at, es_prueba'
     )
     .eq('codigo', codigo)
     .maybeSingle();
@@ -70,7 +76,7 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     admin.from('tienda_pedido_items').select('nombre, cantidad, opciones, nota, total').eq('pedido_id', p.id),
     admin
       .from('tienda_config')
-      .select('nombre, lat, lng, whatsapp, direccion, demora_min, transferencia_alias, transferencia_cbu, transferencia_titular')
+      .select('nombre, lat, lng, whatsapp, direccion, demora_min, transferencia_alias, transferencia_cbu, transferencia_titular, requiere_confirmacion')
       .eq('id', 1)
       .single(),
   ]);
@@ -163,6 +169,10 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     cupon: p.cupon_codigo,
     medio_pago: p.medio_pago,
     pagado: p.pagado,
+    requiere_confirmacion: cfg?.requiere_confirmacion !== false,
+    confirmado_at: p.confirmado_at ?? null,
+    es_prueba: !!p.es_prueba,
+    transferencia_datos: { alias: cfg?.transferencia_alias ?? null, cbu: cfg?.transferencia_cbu ?? null, titular: cfg?.transferencia_titular ?? null },
     paga_con: p.paga_con != null ? Number(p.paga_con) : null,
     transferencia:
       p.medio_pago === 'transferencia' && !p.pagado && p.estado !== 'cancelado'
@@ -174,4 +184,24 @@ export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | 
     cadete,
     viaje,
   };
+}
+
+/**
+ * El cliente tocó "Confirmar por WhatsApp". Se registra la primera vez (no se
+ * puede verificar que el mensaje se haya enviado, pero es la señal que usa el
+ * local para marchar el pedido; desde el panel también se puede confirmar).
+ */
+export async function marcarConfirmacionWhatsapp(codigo: string): Promise<{ ok: boolean }> {
+  if (!/^[A-Z0-9]{10}$/.test(codigo || '')) return { ok: false };
+  const admin = createAdminClient();
+  const { data: p } = await admin.from('tienda_pedidos').select('id, estado, confirmado_at').eq('codigo', codigo).maybeSingle();
+  if (!p || p.estado === 'cancelado') return { ok: false };
+  if (p.confirmado_at) return { ok: true };
+  const { error } = await admin
+    .from('tienda_pedidos')
+    .update({ confirmado_at: new Date().toISOString(), confirmado_por: 'whatsapp' })
+    .eq('id', p.id)
+    .is('confirmado_at', null);
+  if (!error) await admin.from('tienda_pedido_eventos').insert({ pedido_id: p.id, estado: 'confirmado', detalle: 'whatsapp' });
+  return { ok: !error };
 }

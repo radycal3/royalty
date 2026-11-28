@@ -18,7 +18,8 @@ async function exigirAdmin(): Promise<string> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) throw new Error('No autenticado');
   const { data: yo } = await supabase.from('usuarios').select('rol').eq('id', auth.user.id).single();
-  if (yo?.rol !== 'admin') throw new Error('No autorizado');
+  // Admin y tomador de pedidos (este módulo es parte de la operación de la noche)
+  if (yo?.rol !== 'admin' && yo?.rol !== 'tomador') throw new Error('No autorizado');
   return auth.user.id;
 }
 
@@ -60,7 +61,7 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
   const [peds, rends] = await Promise.all([
     admin
       .from('tienda_pedidos')
-      .select('cadete_id, viajes, total, medio_pago, equipo:cadete_id(nombre)')
+      .select('cadete_id, viajes, total, medio_pago, efectivo_recibido, efectivo_recibido_at, equipo:cadete_id(nombre)')
       .eq('fecha_operativa', fecha)
       .eq('estado', 'entregado')
       .eq('tipo_entrega', 'delivery')
@@ -69,12 +70,13 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
   ]);
   if (peds.error) throw new Error(peds.error.message);
   const rend = new Map((rends.data || []).map((r: any) => [r.equipo_id, { rendido: Number(r.rendido), nota: r.nota }]));
-  const acc = new Map<string, { nombre: string; entregas: number; viajes: number; efectivo: number }>();
+  const acc = new Map<string, { nombre: string; entregas: number; viajes: number; efectivo: number; entregado: number }>();
   for (const p of peds.data || []) {
-    const a = acc.get(p.cadete_id) || { nombre: (p as any).equipo?.nombre ?? 'Cadete', entregas: 0, viajes: 0, efectivo: 0 };
+    const a = acc.get(p.cadete_id) || { nombre: (p as any).equipo?.nombre ?? 'Cadete', entregas: 0, viajes: 0, efectivo: 0, entregado: 0 };
     a.entregas += 1;
     a.viajes += Number(p.viajes || 0);
     if (p.medio_pago === 'efectivo') a.efectivo += Number(p.total || 0);
+    if (p.medio_pago === 'efectivo' && (p as any).efectivo_recibido_at) a.entregado += Number((p as any).efectivo_recibido ?? p.total ?? 0);
     acc.set(p.cadete_id, a);
   }
   return Array.from(acc.entries())
@@ -88,7 +90,8 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
         pago,
         royals: t.viajesPorRoyal > 0 ? Math.floor(a.viajes / t.viajesPorRoyal) : 0,
         efectivo: a.efectivo,
-        saldo: a.efectivo - pago,
+        entregado: a.entregado,
+        saldo: a.efectivo - a.entregado - pago,
         rendicion: rend.get(equipo_id) ?? null,
       };
     })
@@ -152,7 +155,8 @@ export async function guardarRendicion(input: {
   const userId = await exigirAdmin();
   if (!FECHA.test(input.fecha)) return { ok: false, mensaje: 'Fecha inválida' };
   const rendido = Number(input.rendido);
-  if (!Number.isFinite(rendido) || rendido < 0) return { ok: false, mensaje: 'Revisá el monto rendido' };
+  // Negativo = el local le paga al cadete (lo ya entregado por viaje supera lo que le queda)
+  if (!Number.isFinite(rendido) || Math.abs(rendido) > 1e8) return { ok: false, mensaje: 'Revisá el monto rendido' };
   const admin = createAdminClient();
   // Efectivo y pago se recalculan acá: no se confía en lo que muestra el navegador
   const filas = await calcularRendicion(admin, input.fecha, await tarifa(admin));

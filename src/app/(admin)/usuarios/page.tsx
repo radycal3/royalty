@@ -102,8 +102,8 @@ export default function UsuariosPage() {
                   <td className="px-4 py-3 font-medium text-text-primary">{u.nombre}</td>
                   <td className="px-4 py-3 text-text-secondary">{u.email}</td>
                   <td className="px-4 py-3 text-center">
-                    <Badge color={u.rol === 'admin' ? 'green' : 'gray'}>
-                      {u.rol === 'admin' ? 'Admin' : 'Empleado'}
+                    <Badge color={u.rol === 'admin' ? 'green' : u.rol === 'tomador' ? 'gold' : 'gray'}>
+                      {u.rol === 'admin' ? 'Admin' : u.rol === 'tomador' ? 'Tomador de pedidos' : 'Empleado'}
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-center">
@@ -166,6 +166,7 @@ function FormUsuario({
       <Field label="Rol">
         <Select name="rol" defaultValue="empleado">
           <option value="empleado">Empleado</option>
+          <option value="tomador">Tomador de pedidos (pedidos, cadetes y caja)</option>
           <option value="admin">Admin</option>
         </Select>
       </Field>

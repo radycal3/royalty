@@ -5,8 +5,8 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Bike, Check, ChefHat, Copy, CreditCard, Loader2, MessageCircle, PackageCheck, Receipt, Store, XCircle } from 'lucide-react';
 import { CrownMark } from '@/components/layout/Brand';
-import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
-import { obtenerSeguimiento, type Seguimiento } from './actions';
+import { formatPesos, linkWhatsApp, normalizarTelefono } from '@/lib/tienda/calculo';
+import { marcarConfirmacionWhatsapp, obtenerSeguimiento, type Seguimiento } from './actions';
 import { obtenerLinkPagoMP } from '@/app/pedir/actions';
 import { calcularRuta, distanciaM, minutos as aMinutos, rumbo as calcRumbo, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
 import type { MarcadorMapa } from '@/components/tienda/Mapa';
@@ -171,7 +171,8 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
       enCurso.current = true;
       try {
         const n = await obtenerSeguimiento(codigo);
-        if (n) setS(n);
+        // La confirmación optimista no se pierde si el servidor todavía no la registró
+        if (n) setS((x) => ({ ...n, confirmado_at: n.confirmado_at ?? x.confirmado_at }));
       } catch {
         /* sin conexión: se reintenta en el próximo ciclo */
       } finally {
@@ -251,50 +252,61 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
   const rutas = s.estado === 'en_camino' && ruta ? [{ id: 'ruta', puntos: ruta.geometria, punteada: ruta.aproximada }] : [];
 
   return (
-    <div className="min-h-dvh bg-surface-alt pb-16">
+    <div className="min-h-dvh pb-16">
       {/* ── Cabecera ─────────────────────────────────────────────────── */}
-      <header className="relative overflow-hidden bg-ink pb-24 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-gold/20 blur-3xl" />
+      <header className="relative isolate overflow-hidden bg-ink pb-24 text-white">
+        <div className="absolute inset-0 -z-10 overflow-hidden" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/carta/cat-burgers.jpg" alt="" fetchPriority="high" decoding="async" className="rb-kenburns h-full w-full object-cover opacity-25" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#050403]/70 via-[#050403]/85 to-[#0d0b08]" />
+        </div>
+        <div className="rb-halo pointer-events-none absolute -right-24 -top-24 -z-10 h-80 w-80 rounded-full bg-[radial-gradient(circle,rgb(217_181_96/0.3)_0%,transparent_70%)]" aria-hidden />
         <div className="relative mx-auto max-w-xl px-5 pt-6">
           <div className="flex items-center justify-between">
-            <Link href="/pedir" className="flex items-center gap-2.5">
+            <Link href="/pedir" className="flex min-h-11 items-center gap-2.5">
               <CrownMark className="h-7 w-7" />
-              <span className="text-[13px] font-bold tracking-[0.3em]">ROYALTY</span>
+              <span className="rb-texto-oro text-[13px] font-bold tracking-[0.34em]">ROYALTY</span>
             </Link>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/80">Pedido #{s.numero}</span>
+            <span className="rounded-full border border-gold/30 bg-black/40 px-3 py-1 text-xs font-semibold tracking-wide text-gold-light backdrop-blur-md">Pedido #{s.numero}</span>
           </div>
 
           <div className="mt-8" aria-live="polite">
             {s.estado === 'en_camino' && s.cadete && etaMin != null ? (
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold/80">Llega en</p>
-                <p className="mt-1 font-display text-6xl leading-none text-gold-light tabular-nums">
+                <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold">Llega en</p>
+                <p className="rb-texto-oro mt-1 font-display text-[88px] leading-[0.9] tabular-nums">
                   ~{etaMin}
-                  <span className="ml-2 text-2xl text-white/70">min</span>
+                  <span className="ml-2 text-3xl text-white/70 [-webkit-text-fill-color:currentColor]">min</span>
                 </p>
                 {progreso != null && (
-                  <div className="mt-4 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={Math.round(progreso * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance del envío">
-                    <div className="h-full rounded-full bg-gradient-to-r from-gold to-gold-light transition-[width] duration-1000 ease-out" style={{ width: `${progreso * 100}%` }} />
+                  <div className="mt-5 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10 ring-1 ring-gold/15" role="progressbar" aria-valuenow={Math.round(progreso * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Avance del envío">
+                    <div className="h-full rounded-full bg-gradient-to-r from-[#9a7a30] via-gold to-[#f3dc9c] shadow-[0_0_12px_rgb(217_181_96/0.7)] transition-[width] duration-1000 ease-out" style={{ width: `${progreso * 100}%` }} />
                   </div>
                 )}
               </div>
             ) : s.estado === 'cancelado' ? (
-              <XCircle className="h-12 w-12 text-negative-bg" />
-            ) : s.estado === 'entregado' ? (
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gold text-ink">
-                <Check className="h-7 w-7" strokeWidth={3} />
+              <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-white/5">
+                <XCircle className="h-7 w-7 text-white/60" />
               </span>
+            ) : s.estado === 'entregado' ? (
+              <Entregado />
             ) : null}
-            <h1 className="mt-3 font-display text-[34px] leading-[1.05]">{t.grande}</h1>
+            <h1 className={`mt-3 font-display text-[36px] leading-[1.05] ${s.estado === 'cancelado' ? 'text-white/85' : 'text-[#f5ecd9]'}`}>{t.grande}</h1>
             <p className="mt-2 text-[15px] text-white/70">{t.chico}</p>
           </div>
         </div>
+        <div className="pointer-events-none absolute inset-x-8 bottom-0 h-px bg-gradient-to-r from-transparent via-gold/50 to-transparent" aria-hidden />
       </header>
 
       <div className="relative mx-auto -mt-16 max-w-xl space-y-4 px-4">
+        {/* ── Confirmación por WhatsApp ──────────────────────────────── */}
+        {s.requiere_confirmacion && s.estado !== 'cancelado' && s.estado !== 'entregado' && (
+          <ConfirmarWhatsapp s={s} codigo={codigo} onConfirmado={(at) => setS((x) => ({ ...x, confirmado_at: x.confirmado_at ?? at }))} />
+        )}
+
         {/* ── Pasos ──────────────────────────────────────────────────── */}
         {s.estado !== 'cancelado' && (
-          <section className="rounded-3xl bg-surface p-5 shadow-[var(--shadow-pop)]">
+          <section className="rounded-3xl border border-border bg-surface p-5 shadow-[var(--shadow-pop)]">
             <ol className="space-y-0">
               {ps.map((p, i) => {
                 const hecho = i <= idxActual;
@@ -303,11 +315,11 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
                 return (
                   <li key={p.key} className="relative flex gap-4 pb-5 last:pb-0">
                     {i < ps.length - 1 && (
-                      <span className={`absolute left-[17px] top-9 h-[calc(100%-28px)] w-0.5 rounded-full ${i < idxActual ? 'bg-gold' : 'bg-border'}`} aria-hidden />
+                      <span className={`absolute left-[17px] top-9 h-[calc(100%-28px)] w-0.5 rounded-full ${i < idxActual ? 'bg-gradient-to-b from-gold to-gold/60' : 'bg-border'}`} aria-hidden />
                     )}
                     <span
                       className={`relative z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-500 ${
-                        actual ? 'bg-ink text-gold-light ring-4 ring-gold/25' : hecho ? 'bg-gold text-ink' : 'bg-surface-sunken text-text-muted'
+                        actual ? 'rb-oro ring-4 ring-gold/20' : hecho ? 'border border-gold/50 bg-gold/15 text-gold-light' : 'border border-border bg-surface-sunken text-text-muted'
                       }`}
                     >
                       <Icon className="h-4 w-4" />
@@ -328,7 +340,8 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
 
         {/* ── Mapa en vivo ───────────────────────────────────────────── */}
         {mostrarMapa && (
-          <section className="overflow-hidden rounded-3xl bg-surface p-2 shadow-[var(--shadow-card)]">
+          <section className="overflow-hidden rounded-3xl border border-border bg-surface p-2 shadow-[var(--shadow-card)]">
+            <div className="overflow-hidden rounded-[20px] ring-1 ring-gold/40">
             <Mapa
               centro={s.destino ?? s.local}
               zoom={14}
@@ -338,6 +351,7 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
               seguir={s.cadete ? 'moto' : undefined}
               className={`${s.estado === 'en_camino' ? 'h-80' : 'h-72'} w-full`}
             />
+            </div>
             <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs text-text-muted">
               {s.estado === 'en_camino' ? (
                 s.cadete ? (
@@ -359,8 +373,8 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
         )}
 
         {/* ── Pago pendiente ─────────────────────────────────────────── */}
-        {s.transferencia && (s.transferencia.alias || s.transferencia.cbu) && (
-          <section className="rounded-3xl border border-gold/30 bg-gold-bg p-5">
+        {s.transferencia && s.estado !== 'cancelado' && (s.transferencia.alias || s.transferencia.cbu) && (
+          <section className="rounded-3xl border border-gold/30 bg-gradient-to-br from-gold-bg to-surface p-5">
             <p className="font-display text-xl text-text-primary">Transferí {formatPesos(s.total)}</p>
             <p className="mt-1 text-sm text-text-secondary">Mandanos el comprobante por WhatsApp así confirmamos el pago.</p>
             <div className="mt-4 space-y-2">
@@ -374,13 +388,13 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
                     key={k}
                     type="button"
                     onClick={() => copiar(v as string, k as string)}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 text-left"
+                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-border bg-black/30 px-4 py-3 text-left transition-colors hover:border-gold/50"
                   >
                     <span className="min-w-0">
                       <span className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted">{k}</span>
                       <span className="block truncate font-mono text-[15px] text-text-primary">{v}</span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-gold-dark">
+                    <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-gold">
                       {copiado === k ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                       {copiado === k ? 'Copiado' : 'Copiar'}
                     </span>
@@ -392,16 +406,16 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
         )}
 
         {s.medio_pago === 'mercadopago' && !s.pagado && s.estado !== 'cancelado' && (
-          <section className="rounded-3xl bg-surface p-5 shadow-[var(--shadow-card)]">
+          <section className="rounded-3xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
             <p className="font-display text-xl text-text-primary">Falta el pago</p>
             <p className="mt-1 text-sm text-text-secondary">Si ya pagaste, puede tardar unos segundos en verse acá.</p>
             <button
               type="button"
               onClick={pagar}
               disabled={pagando}
-              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink text-[15px] font-semibold text-white disabled:opacity-50"
+              className="rb-oro mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full text-[15px] font-bold disabled:opacity-50"
             >
-              {pagando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4 text-gold-light" />}
+              {pagando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
               Pagar con MercadoPago
             </button>
             {errorPago && <p className="mt-2 text-sm text-negative">{errorPago}</p>}
@@ -409,7 +423,7 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
         )}
 
         {/* ── Resumen ────────────────────────────────────────────────── */}
-        <section className="rounded-3xl bg-surface p-5 shadow-[var(--shadow-card)]">
+        <section className="rounded-3xl border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-xl text-text-primary">Tu pedido</h2>
             <span
@@ -447,9 +461,9 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
                 <span className="tabular-nums">{s.envio === 0 ? 'Gratis' : formatPesos(s.envio)}</span>
               </div>
             )}
-            <div className="flex justify-between pt-1 text-lg font-semibold text-text-primary">
+            <div className="flex items-baseline justify-between pt-1 text-lg font-semibold text-text-primary">
               <span>Total</span>
-              <span className="tabular-nums">{formatPesos(s.total)}</span>
+              <span className="font-display text-2xl font-normal tabular-nums text-gold-light">{formatPesos(s.total)}</span>
             </div>
             {s.medio_pago === 'efectivo' && s.paga_con && s.paga_con > s.total && (
               <p className="text-xs text-text-muted">
@@ -464,17 +478,153 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
           href={linkWhatsApp(s.local.whatsapp, `Hola! Consulto por mi pedido #${s.numero}`)}
           target="_blank"
           rel="noreferrer"
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-border bg-surface text-[15px] font-semibold text-text-primary transition-colors hover:border-gold"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-gold/30 bg-surface text-[15px] font-semibold text-text-primary transition-colors hover:border-gold"
         >
           <MessageCircle className="h-4 w-4 text-positive" /> Escribinos por WhatsApp
         </a>
 
         {!activo && (
-          <Link href="/pedir" className="flex h-12 w-full items-center justify-center rounded-full bg-ink text-[15px] font-semibold text-white">
+          <Link href="/pedir" className="rb-oro flex h-12 w-full items-center justify-center rounded-full text-[15px] font-bold">
             Hacer otro pedido
           </Link>
         )}
       </div>
+    </div>
+  );
+}
+
+
+// ─── Confirmación por WhatsApp ───────────────────────────────────────────
+
+/** Mensaje armado con el detalle del pedido y el link de seguimiento. */
+function mensajeConfirmacion(s: Seguimiento, codigo: string): string {
+  const origen = typeof window !== 'undefined' ? window.location.origin : '';
+  const lineas: string[] = [];
+  lineas.push(`¡Hola ${s.local.nombre}! Soy ${s.cliente_nombre}. Confirmo mi pedido #${s.numero} 👑${s.es_prueba ? ' (PRUEBA)' : ''}`);
+  lineas.push('');
+  for (const it of s.items) {
+    lineas.push(`• ${it.cantidad}× ${it.nombre}${it.opciones.length ? ` (${it.opciones.join(', ')})` : ''}`);
+  }
+  lineas.push('');
+  lineas.push(s.tipo_entrega === 'delivery' ? `🛵 Envío a ${s.direccion ?? 'mi dirección'}` : `🏪 Lo retiro en el local`);
+  lineas.push(`💰 Total: ${formatPesos(s.total)}`);
+  if (s.medio_pago === 'efectivo') {
+    lineas.push(`Pago en efectivo${s.paga_con ? ` (pago con ${formatPesos(s.paga_con)})` : ''}`);
+  } else if (s.medio_pago === 'transferencia') {
+    const d = s.transferencia_datos;
+    const dest = [d.alias ? `alias ${d.alias}` : null, d.cbu ? `CBU ${d.cbu}` : null].filter(Boolean).join(' / ');
+    lineas.push(`Te transfiero ${formatPesos(s.total)}${dest ? ` a ${dest}` : ''} y te mando el comprobante.`);
+  } else if (s.medio_pago === 'mercadopago') {
+    lineas.push(s.pagado ? 'Pagado con MercadoPago ✓' : 'Pago con MercadoPago');
+  }
+  lineas.push('');
+  lineas.push(`Seguimiento: ${origen}/seguimiento/${codigo}`);
+  return lineas.join('\n');
+}
+
+function ConfirmarWhatsapp({ s, codigo, onConfirmado }: { s: Seguimiento; codigo: string; onConfirmado: (at: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [recien, setRecien] = useState(false);
+  const url = linkWhatsApp(normalizarTelefono(s.local.whatsapp), mensajeConfirmacion(s, codigo));
+
+  // Recién pedido (?nuevo=1): llevar la vista a la tarjeta. Si ya había
+  // tocado confirmar en este celular pero no quedó registrado, se reintenta.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (!s.confirmado_at && localStorage.getItem(`rb_conf_${codigo}`)) {
+        void marcarConfirmacionWhatsapp(codigo).catch(() => undefined);
+      }
+    } catch {
+      /* sin almacenamiento */
+    }
+    if (new URLSearchParams(window.location.search).get('nuevo') === '1' && !s.confirmado_at) {
+      setRecien(true);
+      setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function confirmar() {
+    // Se abre WhatsApp en el mismo gesto (si no, el navegador lo bloquea) y
+    // el registro se manda sin esperar.
+    const ahora = new Date().toISOString();
+    try {
+      localStorage.setItem(`rb_conf_${codigo}`, ahora);
+    } catch {
+      /* sin almacenamiento */
+    }
+    onConfirmado(ahora);
+    void marcarConfirmacionWhatsapp(codigo).catch(() => undefined);
+    window.location.href = url;
+  }
+
+  if (s.confirmado_at) {
+    return (
+      <p className="flex flex-wrap items-center justify-center gap-x-2 rounded-2xl bg-positive-bg px-4 py-2.5 text-center text-sm text-positive">
+        <Check className="h-4 w-4" strokeWidth={3} /> Confirmaste por WhatsApp
+        <a href={url} className="text-xs font-semibold underline underline-offset-2">
+          ¿No se envió? Volver a abrir WhatsApp
+        </a>
+      </p>
+    );
+  }
+
+  return (
+    <section
+      ref={ref}
+      className={`relative overflow-hidden rounded-3xl border border-[#25d366]/45 bg-gradient-to-br from-[#0f2417] via-surface to-surface p-5 shadow-[var(--shadow-pop)] ${recien ? 'animate-fade-up' : ''}`}
+    >
+      <span aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-[radial-gradient(circle,rgb(37_211_102/0.22)_0%,transparent_70%)]" />
+      <p className="relative text-[11px] font-bold uppercase tracking-[0.24em] text-[#5fe39a]">
+        Último paso{s.es_prueba ? ' · modo prueba' : ''}
+      </p>
+      <h2 className="relative mt-1 font-display text-[28px] leading-tight text-text-primary">Confirmá tu pedido por WhatsApp</h2>
+      <p className="relative mt-1.5 text-sm text-text-secondary">
+        Empezamos a prepararlo cuando nos llega tu OK. El mensaje ya va armado con tu pedido
+        {s.medio_pago === 'transferencia' ? ', y por ahí nos mandás el comprobante' : ''} y tu link de seguimiento: solo tocá enviar.
+      </p>
+      <button
+        type="button"
+        onClick={confirmar}
+        className="rb-respirar relative mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#25d366] px-5 py-4 text-base font-extrabold text-[#062b14] transition-transform active:scale-[0.98]"
+      >
+        <MessageCircle className="h-5 w-5" /> Confirmar por WhatsApp
+      </button>
+    </section>
+  );
+}
+
+// ─── Momento "entregado": estallido de coronas + Lord Aurelius ───────────
+
+const CORONAS = Array.from({ length: 10 }, (_, i) => {
+  const ang = (i / 10) * Math.PI * 2;
+  const r = 70 + (i % 3) * 18;
+  return { dx: `${Math.round(Math.cos(ang) * r)}px`, dy: `${Math.round(Math.sin(ang) * r - 10)}px`, rot: `${(i % 2 ? 1 : -1) * (20 + i * 9)}deg`, d: `${(i % 4) * 0.06}s` };
+});
+
+function Entregado() {
+  return (
+    <div className="relative flex items-center gap-4">
+      <span className="relative flex h-16 w-16 items-center justify-center">
+        {CORONAS.map((c, i) => (
+          <span
+            key={i}
+            aria-hidden
+            className="rb-corona -ml-2 -mt-2 text-gold"
+            style={{ '--dx': c.dx, '--dy': c.dy, '--rot': c.rot, '--d': c.d } as React.CSSProperties}
+          >
+            <CrownMark className="h-4 w-4" />
+          </span>
+        ))}
+        <span className="rb-oro relative flex h-16 w-16 items-center justify-center rounded-full animate-scale-in">
+          <Check className="h-8 w-8" strokeWidth={3} />
+        </span>
+      </span>
+      <span aria-hidden className="rb-lord pointer-events-none w-28">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/carta/lord-aurelius-moto.png" alt="" decoding="async" className="w-full" />
+      </span>
     </div>
   );
 }

@@ -23,7 +23,8 @@ export type FilaRendicion = {
   pago: number;
   royals: number;
   efectivo: number;
-  saldo: number; // efectivo − pago: lo que tiene que rendir (negativo = hay que pagarle)
+  entregado: number; // efectivo que ya trajo al local durante la noche (recibido por viaje)
+  saldo: number; // efectivo − entregado − pago: lo que rinde al cierre (negativo = el local le paga)
   rendicion: { rendido: number; nota: string | null } | null;
 };
 

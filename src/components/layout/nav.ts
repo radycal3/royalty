@@ -226,3 +226,13 @@ export const ALL_NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), NAV_CO
 export function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + '/')
 }
+
+// Tomador de pedidos: solo lo que usa en la noche
+const RUTAS_TOMADOR = ['/tienda/pedidos', '/tienda/cadetes', '/tienda/caja'];
+export function gruposPara(rol: string | null | undefined): NavGroup[] {
+  if (rol !== 'tomador') return NAV_GROUPS;
+  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => RUTAS_TOMADOR.includes(i.href)) })).filter((g) => g.items.length);
+}
+export function navPara(rol: string | null | undefined): NavItem[] {
+  return rol === 'tomador' ? gruposPara(rol).flatMap((g) => g.items) : ALL_NAV;
+}

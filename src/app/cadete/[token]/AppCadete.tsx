@@ -494,6 +494,14 @@ export default function AppCadete({ token }: { token: string }) {
               </dt>
               <dd className="font-semibold tabular-nums text-white">{formatPesos(noche.efectivoCobrado)}</dd>
             </div>
+            {noche.entregado > 0 && (
+              <div className="flex items-baseline justify-between">
+                <dt className="flex items-center gap-1.5 text-white/60">
+                  <Check className="h-4 w-4" /> Ya entregaste al local
+                </dt>
+                <dd className="font-semibold tabular-nums text-white">− {formatPesos(noche.entregado)}</dd>
+              </div>
+            )}
             <div className="mt-2 rounded-2xl bg-black/30 p-3.5">
               <div className="flex items-baseline justify-between">
                 <dt className="font-semibold text-white">{noche.saldo >= 0 ? 'Rendís al local' : 'El local te paga'}</dt>
@@ -502,7 +510,8 @@ export default function AppCadete({ token }: { token: string }) {
                 </dd>
               </div>
               <p className="mt-1 text-xs text-white/45">
-                Efectivo que cobraste menos tu pago. {noche.saldo >= 0 ? 'Te quedás con tu pago y entregás el resto.' : 'Lo cobrado no alcanza para tu pago: el local te completa la diferencia.'}{' '}
+                Efectivo que cobraste{noche.entregado > 0 ? ', menos lo que ya entregaste en cada vuelta,' : ''} menos tu pago.{' '}
+                {noche.saldo >= 0 ? 'Te quedás con tu pago y entregás el resto.' : 'Lo que te queda no alcanza para tu pago: el local te completa la diferencia.'}{' '}
                 Es una estimación; la cuenta final la cierra el encargado.
               </p>
             </div>

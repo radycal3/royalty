@@ -26,7 +26,8 @@ async function exigirAdmin(): Promise<string> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) throw new Error('No autenticado');
   const { data: yo } = await supabase.from('usuarios').select('rol').eq('id', auth.user.id).single();
-  if (yo?.rol !== 'admin') throw new Error('No autorizado');
+  // Admin y tomador de pedidos (este módulo es parte de la operación de la noche)
+  if (yo?.rol !== 'admin' && yo?.rol !== 'tomador') throw new Error('No autorizado');
   return auth.user.id;
 }
 
@@ -51,7 +52,7 @@ export type PedidoSinCobrar = {
   entregado_at: string | null;
 };
 
-export type EfectivoCadete = { equipo_id: string; nombre: string; fecha: string; efectivo: number; pedidos: number; rendido: number | null };
+export type EfectivoCadete = { equipo_id: string; nombre: string; fecha: string; efectivo: number; entregado: number; pedidos: number; rendido: number | null };
 
 export type TurnoVista = {
   id: string;
@@ -182,7 +183,7 @@ export async function obtenerCaja(): Promise<EstadoCaja> {
       .limit(20),
     admin
       .from('tienda_pedidos')
-      .select('id, numero, cliente_nombre, total, medio_pago, tipo_entrega, estado, pagado, entregado_at, cadete_id, fecha_operativa')
+      .select('id, numero, cliente_nombre, total, medio_pago, tipo_entrega, estado, pagado, entregado_at, cadete_id, fecha_operativa, efectivo_recibido, efectivo_recibido_at')
       .gte('fecha_operativa', noche)
       .lte('fecha_operativa', hoy)
       .neq('estado', 'cancelado'),
@@ -216,8 +217,9 @@ export async function obtenerCaja(): Promise<EstadoCaja> {
   const cadMap = new Map<string, EfectivoCadete>();
   for (const p of pedidos.filter((x) => x.estado === 'entregado' && cobraElCadete(x) && x.cadete_id)) {
     const k = `${p.cadete_id}|${p.fecha_operativa}`;
-    const v = cadMap.get(k) ?? { equipo_id: p.cadete_id, nombre: '', fecha: p.fecha_operativa, efectivo: 0, pedidos: 0, rendido: null };
+    const v = cadMap.get(k) ?? { equipo_id: p.cadete_id, nombre: '', fecha: p.fecha_operativa, efectivo: 0, entregado: 0, pedidos: 0, rendido: null };
     v.efectivo += n(p.total);
+    if ((p as any).efectivo_recibido_at) v.entregado += n((p as any).efectivo_recibido ?? p.total);
     v.pedidos++;
     cadMap.set(k, v);
   }

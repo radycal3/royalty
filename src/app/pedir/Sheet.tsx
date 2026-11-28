@@ -49,22 +49,23 @@ export default function Sheet({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={titulo}>
-      <button aria-label="Cerrar" onClick={onCerrar} className="absolute inset-0 bg-ink/60 backdrop-blur-[2px] animate-fade-in" />
+      <button aria-label="Cerrar" onClick={onCerrar} className="absolute inset-0 bg-black/70 backdrop-blur-[3px] animate-fade-in" />
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`relative flex max-h-[92dvh] w-full ${ancho} flex-col overflow-hidden rounded-t-[28px] bg-surface shadow-[var(--shadow-pop)] outline-none animate-fade-up sm:rounded-[28px] sm:animate-scale-in`}
+        className={`relative flex max-h-[92dvh] w-full ${ancho} flex-col overflow-hidden rounded-t-[28px] border-t border-gold/25 bg-surface shadow-[var(--shadow-pop)] sm:border outline-none animate-fade-up sm:rounded-[28px] sm:animate-scale-in`}
       >
         {titulo && (
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+          <div className="relative flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+            <span aria-hidden className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-gold/60 to-transparent" />
             <h2 className="font-display text-2xl leading-none text-text-primary">{titulo}</h2>
-            <button onClick={onCerrar} aria-label="Cerrar" className="rounded-full p-2 text-text-muted transition-colors hover:bg-surface-alt hover:text-text-primary">
+            <button onClick={onCerrar} aria-label="Cerrar" className="flex h-11 w-11 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-white/5 hover:text-text-primary">
               <X className="h-5 w-5" />
             </button>
           </div>
         )}
         <div className={`flex-1 overflow-y-auto overscroll-contain ${sinPadding ? '' : 'px-5 py-4'}`}>{children}</div>
-        {pie && <div className="border-t border-border bg-surface px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{pie}</div>}
+        {pie && <div className="border-t border-border bg-[#120f0b]/95 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{pie}</div>}
       </div>
     </div>
   );

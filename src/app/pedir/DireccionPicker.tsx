@@ -277,7 +277,7 @@ export default function DireccionPicker({
           onFocus={() => sugerencias.length && setAbierto(true)}
           onBlur={() => setTimeout(() => setAbierto(false), 150)}
           placeholder="Calle y número"
-          className="h-12 w-full rounded-2xl border border-border bg-surface-alt pl-11 pr-10 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none"
+          className="h-12 w-full rounded-2xl border border-border bg-surface-alt pl-11 pr-10 text-[15px] text-text-primary placeholder:text-text-muted focus:border-gold focus:bg-surface focus:outline-none focus:ring-2 focus:ring-gold/30"
         />
         {buscando && <Loader2 className="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-text-muted" />}
         {abierto && sugerencias.length > 0 && (
@@ -306,13 +306,13 @@ export default function DireccionPicker({
         type="button"
         onClick={usarUbicacion}
         disabled={ubicando}
-        className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-gold hover:bg-gold-bg/40 disabled:opacity-50"
+        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gold/35 bg-gold/[0.06] px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:border-gold hover:bg-gold/15 disabled:opacity-50"
       >
-        {ubicando ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4 text-gold-dark" />}
+        {ubicando ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4 text-gold" />}
         Usar mi ubicación
       </button>
 
-      <div className="relative">
+      <div className="relative overflow-hidden rounded-2xl ring-1 ring-gold/40 shadow-[0_0_0_4px_rgb(217_181_96/0.06),0_18px_40px_-20px_rgb(0_0_0/0.9)]">
         <Mapa
           centro={centro}
           zoom={pin || enfocar ? 16 : 13}
@@ -326,7 +326,7 @@ export default function DireccionPicker({
           }}
         />
         {!pin && (
-          <p className="pointer-events-none absolute inset-x-3 bottom-3 z-[500] rounded-xl bg-ink/85 px-3 py-2 text-center text-xs text-white backdrop-blur">
+          <p className="pointer-events-none absolute inset-x-3 bottom-3 z-[500] rounded-xl border border-gold/25 bg-black/80 px-3 py-2 text-center text-xs text-[#f5ecd9] backdrop-blur">
             {enfocar ? 'No encontramos la altura exacta: tocá el mapa justo en tu casa' : 'Buscá tu dirección o tocá el mapa donde está tu casa'}
           </p>
         )}

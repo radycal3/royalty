@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
-export type RolUsuario = 'admin' | 'empleado';
+export type RolUsuario = 'admin' | 'empleado' | 'tomador';
 
 export type Usuario = {
   id: string;
@@ -66,7 +66,7 @@ export async function crearUsuario(formData: FormData) {
   if (!password || password.length < 8) {
     return { error: 'La contraseña debe tener al menos 8 caracteres' };
   }
-  if (rol !== 'admin' && rol !== 'empleado') return { error: 'Rol inválido' };
+  if (rol !== 'admin' && rol !== 'empleado' && rol !== 'tomador') return { error: 'Rol inválido' };
 
   const admin = createAdminClient();
 

@@ -34,6 +34,7 @@ export type TiendaConfig = {
   envio_modo: 'ruta' | 'radio';
   envio_max_km: number | null;
   google_activo: boolean; // hay GOOGLE_MAPS_API_KEY en el servidor
+  requiere_confirmacion: boolean; // el cliente confirma por WhatsApp antes de marchar
   // 046 — paridad con Pedix
   mostrar_stock_desde: number;
   campos_checkout: CampoCheckout[];
