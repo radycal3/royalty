@@ -745,8 +745,26 @@ export default function CentroPedidosPage() {
           ))}
         </div>
       ) : (
-        <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          <div className="grid min-w-[1320px] grid-cols-6 gap-3">
+        <>
+        {/* Celular: atajos a cada columna (las columnas se deslizan de a una) */}
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden">
+          {COLUMNAS.map((c) => {
+            const n = porEstado.get(c.key)?.length ?? 0;
+            return (
+              <button
+                key={c.key}
+                onClick={() => document.getElementById(`col-${c.key}`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' })}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-secondary"
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
+                {c.titulo}
+                <span className={`tabular-nums ${n ? 'text-text-primary' : 'text-text-muted'}`}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="-mx-4 snap-x snap-mandatory overflow-x-auto scroll-px-4 px-4 pb-2 sm:mx-0 sm:px-0 lg:snap-none">
+          <div className="flex gap-3 lg:grid lg:min-w-[1320px] lg:grid-cols-6">
             {COLUMNAS.map((c) => {
               const lista = porEstado.get(c.key) || [];
               const Icono = c.icon;
@@ -777,7 +795,7 @@ export default function CentroPedidosPage() {
                     ['--c' as string]: c.color,
                     background: `linear-gradient(180deg, color-mix(in srgb, ${c.color} ${encima ? 16 : 7}%, transparent) 0%, color-mix(in srgb, ${c.color} 2%, transparent) 220px)`,
                   }}
-                  className={`relative flex min-h-[460px] flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
+                  className={`relative flex min-h-[460px] w-[86vw] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border transition-all duration-200 sm:w-[340px] lg:w-auto ${
                     encima
                       ? 'scale-[1.01] border-[var(--c)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--c)_30%,transparent),0_20px_40px_-20px_var(--c)]'
                       : arrastrando && !valido
@@ -875,6 +893,7 @@ export default function CentroPedidosPage() {
             })}
           </div>
         </div>
+        </>
       )}
 
       <DetallePedido
