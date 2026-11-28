@@ -64,6 +64,7 @@ import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Fi
 import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
 import { BotonImpresora, imprimirPedido } from './Impresora';
 import { ModalArmarViaje, ModalAvisarClientes, estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
+import { SelectCadete } from './SelectCadete';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
@@ -749,15 +750,15 @@ export default function CentroPedidosPage() {
         </div>
       ) : (
         <>
-        {/* Celular: atajos a cada columna (las columnas se deslizan de a una) */}
-        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 lg:hidden">
+        {/* Atajos a cada columna (en celular se deslizan de a una; en la compu, para llegar a Cancelados sin buscar la barra) */}
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           {COLUMNAS.map((c) => {
             const n = porEstado.get(c.key)?.length ?? 0;
             return (
               <button
                 key={c.key}
                 onClick={() => document.getElementById(`col-${c.key}`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' })}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text-secondary"
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-surface px-3 py-1.5 text-xs font-semibold text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary ${c.key === 'cancelado' && n ? 'border-negative/40' : 'border-border'}`}
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: c.color }} />
                 {c.titulo}
@@ -767,7 +768,7 @@ export default function CentroPedidosPage() {
           })}
         </div>
         <div className="-mx-4 snap-x snap-mandatory overflow-x-auto scroll-px-4 px-4 pb-2 sm:mx-0 sm:px-0 lg:snap-none">
-          <div className="flex gap-3 lg:grid lg:min-w-[1320px] lg:grid-cols-6">
+          <div className="flex gap-3 lg:grid lg:min-w-[1180px] lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,0.8fr)] 2xl:min-w-0">
             {COLUMNAS.map((c) => {
               const lista = porEstado.get(c.key) || [];
               const Icono = c.icon;
@@ -1264,20 +1265,13 @@ function TarjetaPedido({
             <p className="text-[11px] text-warning">Todavía no confirmó por WhatsApp</p>
           )}
           {pideCadete && (
-            <select
+            <SelectCadete
+              cadetes={cadetes}
               value={cadeteSel}
-              onChange={(e) => setCadeteSel(e.target.value)}
-              aria-label="Cadete"
+              onChange={setCadeteSel}
+              vacio="Elegí cadete…"
               className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs focus:border-gold focus:outline-none"
-            >
-              <option value="">Elegí cadete…</option>
-              {ordenarCadetes(cadetes).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                  {estadoCadeteTexto(c)}
-                </option>
-              ))}
-            </select>
+            />
           )}
           <Button
             size="sm"
@@ -1611,20 +1605,14 @@ function DetallePedido({
                   <label className="mb-1 block text-xs font-medium text-text-secondary" htmlFor="cadete-detalle">
                     Cadete
                   </label>
-                  <select
+                  <SelectCadete
                     id="cadete-detalle"
+                    cadetes={cadetes}
                     value={d.cadete_id ?? ''}
-                    onChange={(e) => onCadete(e.target.value || null)}
+                    onChange={(v) => onCadete(v || null)}
+                    vacio="Sin asignar"
                     className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
-                  >
-                    <option value="">Sin asignar</option>
-                    {ordenarCadetes(cadetes).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nombre}
-                        {estadoCadeteTexto(c)}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
               )}
               {d.estado === 'en_camino' && d.cadete_nombre && (

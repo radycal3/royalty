@@ -1048,3 +1048,42 @@ export async function deshacerEfectivoCadete(pedidoIds: string[]): Promise<Res> 
     .in('id', todos);
   return { ok: true };
 }
+
+// ─── Cadete nuevo desde el panel ──────────────────────────────────────────
+// Para cuando justo viene alguien que no está cargado: queda guardado en
+// Equipo (rol cadete) con su link de la app ya generado. Si ya existía con
+// ese nombre, se reactiva y se reusa su link.
+export async function crearCadeteRapido(
+  nombreRaw: string,
+  telefonoRaw: string
+): Promise<{ ok: true; id: string; nombre: string; token: string; telefono: string | null; existia: boolean } | { ok: false; mensaje: string }> {
+  await exigirAdmin();
+  const nombre = nombreRaw.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (nombre.length < 2) return { ok: false, mensaje: 'Escribí el nombre del cadete' };
+  const telefono = telefonoRaw.trim() ? normalizarTelefono(telefonoRaw) : null;
+  if (telefono && !telefonoValido(telefono)) return { ok: false, mensaje: 'El teléfono no parece válido (ej. 341 555 1234)' };
+  const admin = createAdminClient();
+  const { randomBytes } = await import('crypto');
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const nuevoToken = () => Array.from(randomBytes(24), (b) => abc[b % abc.length]).join('');
+
+  const { data: ex } = await admin.from('equipo').select('id, nombre, rol, telefono, acceso_token').eq('es_prueba', false).ilike('nombre', nombre.replace(/[\\%_]/g, (c) => '\\' + c)).limit(1).maybeSingle();
+  if (ex) {
+    if (ex.rol !== 'cadete') return { ok: false, mensaje: `Ya hay alguien del equipo llamado "${ex.nombre}" que no es cadete. Usá otro nombre (ej. con apellido).` };
+    const token = ex.acceso_token || nuevoToken();
+    const { error } = await admin
+      .from('equipo')
+      .update({ activo: true, acceso_token: token, ...(telefono && !ex.telefono ? { telefono } : {}) })
+      .eq('id', ex.id);
+    if (error) return { ok: false, mensaje: error.message };
+    return { ok: true, id: ex.id, nombre: ex.nombre, token, telefono: telefono ?? ex.telefono ?? null, existia: true };
+  }
+  const token = nuevoToken();
+  const { data, error } = await admin
+    .from('equipo')
+    .insert({ nombre, rol: 'cadete', telefono, activo: true, acceso_token: token })
+    .select('id')
+    .single();
+  if (error || !data) return { ok: false, mensaje: error?.code === '23505' ? 'Ya existe alguien con ese nombre' : error?.message || 'No se pudo crear' };
+  return { ok: true, id: data.id, nombre, token, telefono, existia: false };
+}

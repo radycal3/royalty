@@ -12,6 +12,7 @@ import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { calcularRuta, minutos, optimizarParadas, SEGUNDOS_POR_ENTREGA, type Ruta } from '@/lib/tienda/rutas';
 import type { MarcadorMapa } from '@/components/tienda/Mapa';
 import type { CadeteActivo, PedidoTablero } from './actions';
+import { SelectCadete } from './SelectCadete';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   ssr: false,
@@ -181,19 +182,13 @@ export function ModalArmarViaje({
 
             <label className="block">
               <span className="mb-1 block text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">Cadete</span>
-              <select
+              <SelectCadete
+                cadetes={cadetes}
                 value={cadete}
-                onChange={(e) => setCadete(e.target.value)}
+                onChange={setCadete}
+                vacio="Elegí quién lo lleva…"
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm focus:border-gold focus:outline-none"
-              >
-                <option value="">Elegí quién lo lleva…</option>
-                {ordenarCadetes(cadetes).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                    {estadoCadeteTexto(c)}
-                  </option>
-                ))}
-              </select>
+              />
               {cad && cad.en_camino > 0 && (
                 <span className="mt-1 block text-xs text-text-secondary">
                   Se suman a su viaje actual y la app reordena todas las paradas desde donde está.
