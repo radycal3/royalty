@@ -1,7 +1,8 @@
 'use client';
 
-// Efectivo de cadetes por viaje: lo que cada cadete tiene que traer al volver
-// y el botón para confirmarlo (sin anotar en papel). También exporta el
+// Efectivo de cadetes: lo que cada cadete tiene que traer al volver al local.
+// Mientras siga en la calle con entregas pendientes solo se informa cuánto
+// lleva; se pide recién cuando terminó todo el recorrido. También exporta el
 // contexto de "pedir confirmación por WhatsApp" para las tarjetas.
 
 import { createContext, useMemo, useState } from 'react';
@@ -23,7 +24,16 @@ export function efectivoDelViaje(ps: PedidoTablero[]) {
   return { cobra, cambio };
 }
 
-type GrupoPendiente = { cadeteId: string; nombre: string; pedidos: PedidoTablero[]; total: number };
+type GrupoPendiente = {
+  cadeteId: string;
+  nombre: string;
+  pedidos: PedidoTablero[];
+  total: number;
+  /** entregas que le quedan en la calle */
+  quedan: number;
+  /** efectivo que todavía va a cobrar en esas entregas */
+  porCobrar: number;
+};
 type GrupoRecibido = { clave: string; nombre: string; pedidos: PedidoTablero[]; monto: number; at: string };
 
 export default function PanelEfectivoCadetes({
@@ -46,14 +56,36 @@ export default function PanelEfectivoCadetes({
     const deNoche = pedidos.filter(
       (p) => p.fecha_operativa === noche && p.estado === 'entregado' && p.tipo_entrega === 'delivery' && p.medio_pago === 'efectivo' && p.cadete_id
     );
+    // Recorrido activo de cada cadete (lote de los pedidos que siguen en la calle)
+    const enCalle = new Map<string, { lote: string | null; quedan: number; porCobrar: number }>();
+    for (const p of pedidos) {
+      if (p.estado !== 'en_camino' || !p.cadete_id) continue;
+      const c = enCalle.get(p.cadete_id) ?? { lote: p.ruta_lote, quedan: 0, porCobrar: 0 };
+      c.lote = c.lote ?? p.ruta_lote;
+      c.quedan++;
+      if (p.medio_pago === 'efectivo' && !p.pagado) c.porCobrar += p.total;
+      enCalle.set(p.cadete_id, c);
+    }
     const pend = new Map<string, GrupoPendiente>();
     const rec = new Map<string, GrupoRecibido>();
     for (const p of deNoche) {
       if (!p.efectivo_recibido_at) {
-        const g = pend.get(p.cadete_id!) ?? { cadeteId: p.cadete_id!, nombre: p.cadete_nombre ?? 'Cadete', pedidos: [], total: 0 };
+        // Entregado dentro del recorrido que todavía no terminó → lo trae al volver.
+        // De una vuelta anterior (otro lote) → ya lo puede entregar.
+        const calle = enCalle.get(p.cadete_id!);
+        const enRuta = !!calle && (!calle.lote || !p.ruta_lote || p.ruta_lote === calle.lote);
+        const k = `${p.cadete_id}|${enRuta ? 'ruta' : 'vuelta'}`;
+        const g = pend.get(k) ?? {
+          cadeteId: p.cadete_id!,
+          nombre: p.cadete_nombre ?? 'Cadete',
+          pedidos: [],
+          total: 0,
+          quedan: enRuta ? calle!.quedan : 0,
+          porCobrar: enRuta ? calle!.porCobrar : 0,
+        };
         g.pedidos.push(p);
         g.total += p.total;
-        pend.set(p.cadete_id!, g);
+        pend.set(k, g);
       } else {
         const k = `${p.cadete_id}|${p.efectivo_recibido_at}`;
         const g = rec.get(k) ?? { clave: k, nombre: p.cadete_nombre ?? 'Cadete', pedidos: [], monto: 0, at: p.efectivo_recibido_at };
@@ -63,7 +95,8 @@ export default function PanelEfectivoCadetes({
       }
     }
     return {
-      pendientes: Array.from(pend.values()).sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      // Primero los que ya volvieron (hay que recibirles la plata)
+      pendientes: Array.from(pend.values()).sort((a, b) => Number(a.quedan > 0) - Number(b.quedan > 0) || a.nombre.localeCompare(b.nombre)),
       recibidos: Array.from(rec.values()).sort((a, b) => b.at.localeCompare(a.at)),
     };
   }, [pedidos, noche]);
@@ -88,6 +121,25 @@ export default function PanelEfectivoCadetes({
       ) : (
         <ul className="space-y-2">
           {pendientes.map((g) => {
+            if (g.quedan > 0) {
+              return (
+                <li key={`${g.cadeteId}-ruta`} className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border bg-surface/70 px-3 py-2.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
+                      <Bike className="h-4 w-4 text-brand" /> {g.nombre} sigue en ruta
+                      <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand">
+                        le queda{g.quedan === 1 ? '' : 'n'} {g.quedan} entrega{g.quedan === 1 ? '' : 's'}
+                      </span>
+                    </span>
+                    <span className="block text-xs text-text-muted">
+                      Lleva cobrados {formatPesos(g.total)}
+                      {g.porCobrar > 0 ? ` y cobra ${formatPesos(g.porCobrar)} más` : ''}. Te lo entrega todo junto al terminar el recorrido
+                      {' '}({formatPesos(g.total + g.porCobrar)}).
+                    </span>
+                  </span>
+                </li>
+              );
+            }
             const valor = montos[g.cadeteId] ?? String(Math.round(g.total));
             const monto = Number(valor) || 0;
             const dif = monto - g.total;
@@ -95,7 +147,7 @@ export default function PanelEfectivoCadetes({
               <li key={g.cadeteId} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5">
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
-                    <Bike className="h-4 w-4 text-gold-dark" /> {g.nombre} tiene que volver con {formatPesos(g.total)}
+                    <Bike className="h-4 w-4 text-gold-dark" /> {g.nombre} terminó su recorrido: tiene que entregarte {formatPesos(g.total)}
                   </span>
                   <span className="block text-xs text-text-muted">
                     {g.pedidos

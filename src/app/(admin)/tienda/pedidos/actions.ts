@@ -335,9 +335,15 @@ export async function cambiarEstado(
   estado: EstadoPedido,
   extra: { motivo?: string; cadeteId?: string | null } = {}
 ): Promise<Res> {
-  await exigirAdmin();
+  const usuarioId = await exigirAdmin();
   if (!ESTADOS.includes(estado)) return { ok: false, mensaje: 'Estado inválido' };
   const admin = createAdminClient();
+  let quien = '';
+  if (estado === 'cancelado') {
+    if (!(extra.motivo || '').trim()) return { ok: false, mensaje: 'Indicá el motivo de la cancelación' };
+    const { data: u } = await admin.from('usuarios').select('nombre, email').eq('id', usuarioId).maybeSingle();
+    quien = (u?.nombre || u?.email || '').trim();
+  }
   if (extra.cadeteId) {
     const { data: c } = await admin.from('equipo').select('id').eq('id', extra.cadeteId).eq('rol', 'cadete').maybeSingle();
     if (!c) return { ok: false, mensaje: 'Cadete inválido' };
@@ -345,7 +351,8 @@ export async function cambiarEstado(
   return cambiarEstadoPedido(admin, id, estado, {
     motivo: extra.motivo,
     cadeteId: extra.cadeteId ?? undefined,
-    detalle: estado === 'cancelado' ? extra.motivo : 'panel',
+    detalle: estado === 'cancelado' ? `${extra.motivo}${quien ? ` · canceló ${quien}` : ''}` : 'panel',
+    canceladoPor: estado === 'cancelado' ? usuarioId : undefined,
   });
 }
 

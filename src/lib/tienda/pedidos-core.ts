@@ -372,7 +372,7 @@ export async function cambiarEstadoPedido(
   admin: SupabaseClient,
   pedidoId: string,
   nuevo: EstadoPedido,
-  extra: { motivo?: string; detalle?: string; cadeteId?: string | null } = {}
+  extra: { motivo?: string; detalle?: string; cadeteId?: string | null; canceladoPor?: string } = {}
 ): Promise<{ ok: true } | { ok: false; mensaje: string }> {
   const { data: p } = await admin
     .from('tienda_pedidos')
@@ -400,6 +400,7 @@ export async function cambiarEstadoPedido(
   if (nuevo === 'cancelado') {
     cambios.cancelado_at = ahora;
     cambios.cancelado_motivo = (extra.motivo || '').trim().slice(0, 200);
+    if (extra.canceladoPor) cambios.cancelado_por = extra.canceladoPor;
   }
 
   const { error } = await admin.from('tienda_pedidos').update(cambios).eq('id', pedidoId).eq('estado', actual);

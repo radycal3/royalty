@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import Link from 'next/link';
 import {
   AlertTriangle,
+  Ban,
   BellRing,
   ChefHat,
   CheckCheck,
@@ -11,7 +12,6 @@ import {
   GripVertical,
   Bike,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -97,7 +97,18 @@ function minutosDesde(iso: string, ahora: number) {
   return Math.max(0, Math.floor((ahora - new Date(iso).getTime()) / 60000));
 }
 
-const MOTIVOS = ['Cliente se arrepintió', 'Sin stock', 'Dirección inválida', 'No se recibió el pago', 'Pedido duplicado', 'Otro'];
+const MOTIVOS = [
+  'Cliente se arrepintió',
+  'Cliente no responde',
+  'Demora: no quiso esperar',
+  'Sin stock',
+  'Fuera de zona / dirección inválida',
+  'No estaba en el domicilio',
+  'No se recibió el pago',
+  'Pedido duplicado',
+  'Error al tomar el pedido',
+  'Otro',
+];
 
 type Columna = { key: EstadoPedido; titulo: string; sub: string; tono: string; color: string; icon: typeof Check };
 // Cada etapa con su color e ícono propios: se distingue de un vistazo
@@ -107,6 +118,7 @@ const COLUMNAS: Columna[] = [
   { key: 'listo', titulo: 'Listos', sub: 'Para despachar', tono: 'bg-positive', color: '#2e9a68', icon: PackageCheck },
   { key: 'en_camino', titulo: 'En camino', sub: 'Con el cadete', tono: 'bg-brand', color: '#3a76d1', icon: Bike },
   { key: 'entregado', titulo: 'Entregados', sub: 'Terminados', tono: 'bg-text-muted', color: '#8a8173', icon: CheckCheck },
+  { key: 'cancelado', titulo: 'Cancelados', sub: 'Siempre con motivo', tono: 'bg-negative', color: '#c2413a', icon: Ban },
 ];
 
 const ORDEN_ESTADOS: EstadoPedido[] = ['nuevo', 'preparando', 'listo', 'en_camino', 'entregado'];
@@ -121,6 +133,8 @@ const ATRAS: Partial<Record<EstadoPedido, EstadoPedido[]>> = {
 /** Pasos para llevar un pedido a otra columna arrastrándolo (null = no se puede). */
 function pasosHasta(p: PedidoTablero, destino: EstadoPedido): EstadoPedido[] | null {
   if (destino === p.estado || p.estado === 'cancelado') return null;
+  // Cancelar: se pide el motivo (no aplica a pedidos ya entregados)
+  if (destino === 'cancelado') return p.estado === 'entregado' ? null : ['cancelado'];
   if (destino === 'en_camino' && p.tipo_entrega !== 'delivery') return null;
   const i = ORDEN_ESTADOS.indexOf(p.estado);
   const j = ORDEN_ESTADOS.indexOf(destino);
@@ -170,7 +184,6 @@ export default function CentroPedidosPage() {
   const [ahora, setAhora] = useState(() => Date.now());
   const [abierto, setAbierto] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState<PedidoTablero | null>(null);
-  const [verCancelados, setVerCancelados] = useState(false);
   const [verMapa, setVerMapa] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [sonidoOn, setSonidoOn] = useState(true);
@@ -402,7 +415,9 @@ export default function CentroPedidosPage() {
     const pasos = pasosHasta(p, destino);
     if (!pasos) {
       showToast(
-        destino === 'en_camino' && p.tipo_entrega !== 'delivery'
+        destino === 'cancelado'
+          ? 'Un pedido entregado no se cancela'
+          : destino === 'en_camino' && p.tipo_entrega !== 'delivery'
           ? 'Es para retirar: no sale con cadete'
           : `No se puede pasar de “${ESTADOS_LABEL[p.estado]}” a “${ESTADOS_LABEL[destino]}”`,
         'error'
@@ -410,6 +425,10 @@ export default function CentroPedidosPage() {
       return;
     }
     setSinVer((s) => s.filter((x) => x !== p.id));
+    if (destino === 'cancelado') {
+      setCancelando(p);
+      return;
+    }
     let actual = p;
     for (const e of pasos) {
       if (e === 'en_camino') {
@@ -694,14 +713,14 @@ export default function CentroPedidosPage() {
 
       {/* Kanban */}
       {!tablero ? (
-        <div className="grid gap-3 lg:grid-cols-5">
+        <div className="grid gap-3 lg:grid-cols-6">
           {COLUMNAS.map((c) => (
             <Skeleton key={c.key} className="h-96 rounded-2xl" />
           ))}
         </div>
       ) : (
         <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          <div className="grid min-w-[1100px] grid-cols-5 gap-3">
+          <div className="grid min-w-[1320px] grid-cols-6 gap-3">
             {COLUMNAS.map((c) => {
               const lista = porEstado.get(c.key) || [];
               const Icono = c.icon;
@@ -766,13 +785,13 @@ export default function CentroPedidosPage() {
                   </header>
                   {encima && (
                     <div className="pointer-events-none absolute inset-x-3 top-[68px] z-10 rounded-xl border-2 border-dashed border-[var(--c)] bg-surface/90 py-3 text-center text-xs font-semibold text-[var(--c)] backdrop-blur">
-                      Soltá acá → {c.titulo}
+                      {c.key === 'cancelado' ? 'Soltá acá → te pide el motivo' : `Soltá acá → ${c.titulo}`}
                     </div>
                   )}
                   <div className="flex-1 space-y-2.5 p-2.5">
                     {lista.length === 0 ? (
                       <p className="px-2 py-8 text-center text-xs text-text-muted">
-                        {c.key === 'nuevo' && esHoy ? 'Esperando pedidos…' : 'Nada por acá'}
+                        {c.key === 'nuevo' && esHoy ? 'Esperando pedidos…' : c.key === 'cancelado' ? 'Ningún cancelado 🙌' : 'Nada por acá'}
                       </p>
                     ) : c.key === 'en_camino' ? (
                       <ColumnaEnCamino
@@ -829,31 +848,6 @@ export default function CentroPedidosPage() {
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* Cancelados */}
-      {tablero && (porEstado.get('cancelado')?.length ?? 0) > 0 && (
-        <div className="rounded-2xl border border-border bg-surface">
-          <button onClick={() => setVerCancelados((v) => !v)} className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold text-text-secondary">
-            <span>Cancelados ({porEstado.get('cancelado')!.length})</span>
-            <ChevronDown className={`h-4 w-4 transition-transform ${verCancelados ? 'rotate-180' : ''}`} />
-          </button>
-          {verCancelados && (
-            <ul className="divide-y divide-border/60 border-t border-border">
-              {porEstado.get('cancelado')!.map((p) => (
-                <li key={p.id}>
-                  <button onClick={() => setAbierto(p.id)} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-surface-alt">
-                    <span>
-                      <span className="font-semibold text-text-primary">#{p.numero}</span> · {p.cliente_nombre}
-                      <span className="ml-2 text-xs text-text-muted">{p.cancelado_motivo}</span>
-                    </span>
-                    <span className="tabular-nums text-text-muted line-through">{formatPesos(p.total)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
 
@@ -1110,6 +1104,12 @@ function TarjetaPedido({
         </div>
         {p.estado === 'en_camino' && etaMin != null && (
           <p className="mt-0.5 text-[11px] font-semibold text-brand">Llega en ~{etaMin} min</p>
+        )}
+        {p.estado === 'cancelado' && (
+          <p className="mt-1 rounded-lg bg-negative-bg px-2 py-1 text-[11px] font-semibold leading-snug text-negative">
+            <Ban className="mr-1 inline h-3 w-3" />
+            {p.cancelado_motivo || 'Sin motivo'}
+          </p>
         )}
         <p className="mt-0.5 truncate text-sm font-medium text-text-primary">{p.cliente_nombre}</p>
         <p className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary">
@@ -1776,7 +1776,8 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
     setOtro('');
     setDevolver(true);
   }, [p?.id]);
-  const final = motivo === 'Otro' ? otro.trim() : motivo;
+  // "Otro" exige contar qué pasó; en el resto el detalle es opcional
+  const final = motivo === 'Otro' ? (otro.trim() ? `Otro: ${otro.trim()}` : '') : motivo ? (otro.trim() ? `${motivo} · ${otro.trim()}` : motivo) : '';
   return (
     <Modal
       open={!!p}
@@ -1820,15 +1821,19 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
           </span>
         </label>
       )}
-      {motivo === 'Otro' && (
+      {motivo && (
         <input
-          autoFocus
+          autoFocus={motivo === 'Otro'}
           value={otro}
+          maxLength={150}
           onChange={(e) => setOtro(e.target.value)}
-          placeholder="Contá qué pasó"
+          placeholder={motivo === 'Otro' ? 'Contá qué pasó (obligatorio)' : 'Detalle (opcional)'}
           className="mt-3 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
         />
       )}
+      <p className="mt-3 text-xs text-text-muted">
+        Los pedidos no se borran: queda en la columna Cancelados con el motivo, quién lo canceló y a qué hora.
+      </p>
     </Modal>
   );
 }

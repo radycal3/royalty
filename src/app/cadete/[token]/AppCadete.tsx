@@ -421,6 +421,25 @@ export default function AppCadete({ token }: { token: string }) {
           </section>
         )}
 
+        {/* Efectivo: se entrega al volver, con el recorrido terminado */}
+        {noche.efectivoCobrado - noche.entregado > 0 &&
+          (enCamino ? (
+            <p className="flex items-center gap-2 rounded-2xl bg-white/[0.04] px-4 py-3 text-sm text-white/60">
+              <Banknote className="h-4 w-4 shrink-0 text-[#d9b560]" />
+              Llevás cobrados {formatPesos(noche.efectivoCobrado - noche.entregado)}. Los entregás cuando vuelvas al local.
+            </p>
+          ) : (
+            <div className="rounded-3xl border border-[#d9b560]/35 bg-gradient-to-br from-[#d9b560]/15 to-transparent p-5" role="status">
+              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#e8c873]">
+                <CheckCircle2 className="h-4 w-4" /> Recorrido terminado
+              </p>
+              <p className="mt-2 font-display text-2xl text-white">
+                Volvé al local y entregá {formatPesos(noche.efectivoCobrado - noche.entregado)}
+              </p>
+              <p className="mt-1 text-xs text-white/50">Es el efectivo que cobraste en esta vuelta. El encargado lo marca como recibido en el panel.</p>
+            </div>
+          ))}
+
         {/* Sin pedidos */}
         {listo!.mios.length === 0 && listo!.disponibles.length === 0 && (
           <div className="rounded-3xl border border-dashed border-white/10 px-5 py-10 text-center">
