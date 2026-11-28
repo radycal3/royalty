@@ -11,15 +11,15 @@ import { fechaOperativa } from '@/lib/tienda/calculo';
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-async function cadeteDeToken(admin: Admin, token: string): Promise<{ id: string; nombre: string } | null> {
+async function cadeteDeToken(admin: Admin, token: string): Promise<{ id: string; nombre: string; es_prueba: boolean } | null> {
   if (typeof token !== 'string' || token.length < 16 || token.length > 128) return null;
   const { data } = await admin
     .from('equipo')
-    .select('id, nombre, rol, activo')
+    .select('id, nombre, rol, activo, es_prueba')
     .eq('acceso_token', token)
     .maybeSingle();
   if (!data || data.rol !== 'cadete' || !data.activo) return null;
-  return { id: data.id, nombre: data.nombre };
+  return { id: data.id, nombre: data.nombre, es_prueba: !!data.es_prueba };
 }
 
 export type PedidoCadete = {
@@ -57,6 +57,8 @@ export type NocheCadete = {
   efectivoCobrado: number;
   entregado: number; // efectivo que ya dejó en el local durante la noche
   saldo: number; // efectivo − entregado − pago: >0 rinde al local, <0 el local le paga
+  /** terminó un recorrido y todavía no avisó que volvió al local */
+  volviendo: boolean;
   detalle: { numero: number; km: number | null; viajes: number; pago: number; hora: string | null }[]; // reporte de viajes de la noche
 };
 
@@ -123,6 +125,8 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       .eq('tipo_entrega', 'delivery')
       .eq('estado', 'listo')
       .is('cadete_id', null)
+      // Los cadetes de prueba solo ven pedidos de prueba, y los reales solo reales
+      .eq('es_prueba', cadete.es_prueba)
       .order('created_at'),
     admin
       .from('tienda_pedidos')
@@ -158,6 +162,9 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
     .filter((p) => p.medio_pago === 'efectivo' && p.efectivo_recibido_at)
     .reduce((a, p) => a + num(p.efectivo_recibido ?? p.total), 0);
   const pago = ent.length ? Math.max(baseMinima, viajes * valorViaje) : 0;
+  const ultimaEntrega = ent.reduce<string | null>((a, p) => (p.entregado_at && (!a || p.entregado_at > a) ? p.entregado_at : a), null);
+  const { data: yo } = await admin.from('equipo').select('en_local_at').eq('id', cadete.id).maybeSingle();
+  const enLocalAt: string | null = yo?.en_local_at ?? null;
 
   return {
     ok: true,
@@ -175,6 +182,7 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       efectivoCobrado: efectivo,
       entregado,
       saldo: efectivo - entregado - pago,
+      volviendo: !!ultimaEntrega && !(mios.data || []).some((p: any) => p.estado === 'en_camino') && !(enLocalAt && enLocalAt >= ultimaEntrega),
       detalle: ent
         .map((p) => ({ numero: p.numero, km: p.distancia_km == null ? null : Number(p.distancia_km), viajes: num(p.viajes), pago: num(p.viajes) * valorViaje, hora: p.entregado_at }))
         .sort((a, b) => String(a.hora).localeCompare(String(b.hora))),
@@ -184,6 +192,15 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
 }
 
 type Res = { ok: true } | { ok: false; mensaje: string };
+
+/** Un toque al volver: el panel sabe que está disponible para el próximo viaje. */
+export async function llegueAlLocal(token: string): Promise<Res> {
+  const admin = createAdminClient();
+  const cadete = await cadeteDeToken(admin, token);
+  if (!cadete) return { ok: false, mensaje: 'Link inválido' };
+  const { error } = await admin.from('equipo').update({ en_local_at: new Date().toISOString() }).eq('id', cadete.id);
+  return error ? { ok: false, mensaje: error.message } : { ok: true };
+}
 
 async function pedidoDelCadete(admin: Admin, token: string, pedidoId: string) {
   const cadete = await cadeteDeToken(admin, token);

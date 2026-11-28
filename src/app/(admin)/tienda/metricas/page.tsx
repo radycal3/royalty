@@ -463,6 +463,12 @@ export default function MetricasTiendaPage() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">Motivos de cancelación</p>
                 <Barras filas={m.cancelaciones.map((c) => ({ etiqueta: c.motivo, valor: c.pedidos }))} />
               </div>
+              {m.canceladoPor.length > 0 && (
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">Quién canceló</p>
+                  <Barras filas={m.canceladoPor.map((c) => ({ etiqueta: c.nombre, valor: c.pedidos }))} />
+                </div>
+              )}
             </Card>
           </div>
         </div>

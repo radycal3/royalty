@@ -9,7 +9,10 @@ import { createContext, useMemo, useState } from 'react';
 import { Banknote, Bike, Check, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { formatPesos } from '@/lib/tienda/calculo';
-import type { PedidoTablero } from './actions';
+import type { CadeteActivo, PedidoTablero } from './actions';
+
+// Pasados estos minutos desde la última entrega, el efectivo sin rendir se marca en rojo
+const MIN_ALERTA = 20;
 
 export const ConfirmacionCtx = createContext(true);
 
@@ -38,12 +41,16 @@ type GrupoRecibido = { clave: string; nombre: string; pedidos: PedidoTablero[]; 
 
 export default function PanelEfectivoCadetes({
   pedidos,
+  cadetes = [],
+  ahora = Date.now(),
   noche,
   ocupado,
   onRecibir,
   onDeshacer,
 }: {
   pedidos: PedidoTablero[];
+  cadetes?: CadeteActivo[];
+  ahora?: number;
   noche: string;
   ocupado: boolean;
   onRecibir: (cadeteId: string, ids: string[], monto: number) => void;
@@ -140,14 +147,32 @@ export default function PanelEfectivoCadetes({
                 </li>
               );
             }
+            const estado = cadetes.find((c) => c.id === g.cadeteId)?.estado;
+            const ultima = g.pedidos.reduce((a, p) => (p.entregado_at && p.entregado_at > a ? p.entregado_at : a), '');
+            const hace = ultima ? Math.max(0, Math.floor((ahora - new Date(ultima).getTime()) / 60000)) : 0;
+            const tarde = hace >= MIN_ALERTA;
+            const titulo =
+              estado === 'en_local'
+                ? `${g.nombre} volvió al local: recibile ${formatPesos(g.total)}`
+                : estado === 'en_ruta'
+                  ? `${g.nombre} salió de nuevo sin rendir la vuelta anterior: ${formatPesos(g.total)}`
+                  : `${g.nombre} terminó su recorrido y vuelve con ${formatPesos(g.total)}`;
             const valor = montos[g.cadeteId] ?? String(Math.round(g.total));
             const monto = Number(valor) || 0;
             const dif = monto - g.total;
             return (
-              <li key={g.cadeteId} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface px-3 py-2.5">
+              <li
+                key={g.cadeteId}
+                className={`flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 ${
+                  tarde || estado === 'en_ruta' ? 'border-negative/40 bg-negative-bg/40' : estado === 'en_local' ? 'border-gold bg-gold-bg/50' : 'border-border bg-surface'
+                }`}
+              >
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
-                    <Bike className="h-4 w-4 text-gold-dark" /> {g.nombre} terminó su recorrido: tiene que entregarte {formatPesos(g.total)}
+                    <Bike className="h-4 w-4 text-gold-dark" /> {titulo}
+                    {tarde && (
+                      <span className="rounded-full bg-negative px-2 py-0.5 text-[11px] font-semibold text-white">hace {hace}′ sin rendir</span>
+                    )}
                   </span>
                   <span className="block text-xs text-text-muted">
                     {g.pedidos

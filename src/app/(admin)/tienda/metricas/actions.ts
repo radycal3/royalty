@@ -79,6 +79,7 @@ export type Metricas = {
   tiempos: { aceptar: number | null; cocina: number | null; esperaDespacho: number | null; viaje: number | null; total: number | null; retiroListo: number | null };
   cadetes: { nombre: string; entregas: number; viajes: number; viajeProm: number | null }[];
   cancelaciones: { motivo: string; pedidos: number }[];
+  canceladoPor: { nombre: string; pedidos: number }[];
 };
 
 export async function obtenerMetricas(desde: string, hasta: string): Promise<Metricas> {
@@ -94,7 +95,7 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
     todo<any>((a, b) =>
       admin
         .from('tienda_pedidos')
-        .select('id, numero, estado, tipo_entrega, cliente_nombre, cliente_telefono, lat, lng, zona_nombre, viajes, subtotal, descuento, descuento_promos, cupon_codigo, envio, total, medio_pago, cadete_id, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_motivo, fecha_operativa, equipo:cadete_id(nombre)')
+        .select('id, numero, estado, tipo_entrega, cliente_nombre, cliente_telefono, lat, lng, zona_nombre, viajes, subtotal, descuento, descuento_promos, cupon_codigo, envio, total, medio_pago, cadete_id, created_at, aceptado_at, listo_at, salio_at, entregado_at, cancelado_motivo, cancelado_por, fecha_operativa, equipo:cadete_id(nombre)')
         .gte('fecha_operativa', desde)
         .lte('fecha_operativa', hasta)
         .eq('es_prueba', false)
@@ -288,7 +289,21 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
     cadMap.set(p.cadete_id, v);
   }
   const canc = new Map<string, number>();
-  for (const p of pedidos.filter((x) => x.estado === 'cancelado')) canc.set(p.cancelado_motivo || 'Sin motivo', (canc.get(p.cancelado_motivo || 'Sin motivo') || 0) + 1);
+  // Motivo base (sin el detalle opcional "· …" ni el texto de "Otro: …")
+  const motivoBase = (m: string | null) => (m || 'Sin motivo').split(' · ')[0].replace(/^Otro:[\s\S]*$/, 'Otro');
+  const cancelados = pedidos.filter((x) => x.estado === 'cancelado');
+  for (const p of cancelados) canc.set(motivoBase(p.cancelado_motivo), (canc.get(motivoBase(p.cancelado_motivo)) || 0) + 1);
+  const porQuien = new Map<string, number>();
+  const idsQuien = Array.from(new Set(cancelados.map((p) => p.cancelado_por).filter(Boolean))) as string[];
+  const nombreUsuario = new Map<string, string>();
+  if (idsQuien.length) {
+    const { data: us } = await admin.from('usuarios').select('id, nombre, email').in('id', idsQuien);
+    for (const u of us || []) nombreUsuario.set(u.id, u.nombre || u.email || 'Usuario');
+  }
+  for (const p of cancelados) {
+    const n = p.cancelado_por ? nombreUsuario.get(p.cancelado_por) ?? 'Usuario' : 'Sin registro';
+    porQuien.set(n, (porQuien.get(n) || 0) + 1);
+  }
 
   const dias = Math.round((new Date(hasta).getTime() - new Date(desde).getTime()) / 86400000) + 1;
   return {
@@ -323,5 +338,6 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
     tiempos,
     cadetes: Array.from(cadMap.values()).map((c) => ({ nombre: c.nombre, entregas: c.entregas, viajes: c.viajes, viajeProm: prom(c.tiempos) })).sort((a, b) => b.entregas - a.entregas),
     cancelaciones: Array.from(canc).map(([motivo, n]) => ({ motivo, pedidos: n })).sort((a, b) => b.pedidos - a.pedidos),
+    canceladoPor: Array.from(porQuien).map(([nombre, n]) => ({ nombre, pedidos: n })).sort((a, b) => b.pedidos - a.pedidos),
   };
 }

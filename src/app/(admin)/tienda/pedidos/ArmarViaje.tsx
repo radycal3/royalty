@@ -18,6 +18,20 @@ const Mapa = dynamic(() => import('@/components/tienda/Mapa'), {
   loading: () => <div className="h-72 w-full animate-pulse rounded-2xl bg-surface-sunken" />,
 });
 
+// Primero los que están en el local, después los que vuelven, los que siguen
+// repartiendo y al final el resto del plantel.
+const PRIORIDAD: Record<CadeteActivo['estado'], number> = { en_local: 0, volviendo: 1, en_ruta: 2, sin_actividad: 3 };
+function ordenarCadetes(cs: CadeteActivo[]) {
+  return [...cs].sort((a, b) => PRIORIDAD[a.estado] - PRIORIDAD[b.estado] || a.nombre.localeCompare(b.nombre));
+}
+function estadoCadeteTexto(c: CadeteActivo) {
+  const hace = c.termino_at ? Math.max(0, Math.round((Date.now() - new Date(c.termino_at).getTime()) / 60000)) : null;
+  if (c.estado === 'en_local') return ' · ✓ en el local';
+  if (c.estado === 'volviendo') return ` · volviendo${hace != null ? ` (terminó hace ${hace}′)` : ''}`;
+  if (c.estado === 'en_ruta') return ` · en ruta, lleva ${c.en_camino}`;
+  return '';
+}
+
 export function mensajeSalida(p: Pick<PedidoTablero, 'cliente_nombre' | 'numero' | 'codigo' | 'cadete_nombre' | 'orden_ruta'>, origen: string) {
   const nombre = p.cliente_nombre.split(' ')[0];
   const parada = p.orden_ruta && p.orden_ruta > 1 ? ` (sos la entrega ${p.orden_ruta} de su recorrido)` : '';
@@ -173,10 +187,10 @@ export function ModalArmarViaje({
                 className="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm focus:border-gold focus:outline-none"
               >
                 <option value="">Elegí quién lo lleva…</option>
-                {cadetes.map((c) => (
+                {ordenarCadetes(cadetes).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nombre}
-                    {c.en_camino ? ` · ya lleva ${c.en_camino}` : ''}
+                    {estadoCadeteTexto(c)}
                   </option>
                 ))}
               </select>

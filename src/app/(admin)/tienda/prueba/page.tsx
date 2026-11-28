@@ -20,7 +20,6 @@ export default function DiaDePruebaPage() {
   }, [cargar]);
 
   const linkTienda = e?.tokenTienda ? `${origen}/pedir?prueba=${e.tokenTienda}` : '';
-  const linkCadete = e?.cadete ? `${origen}/cadete/${e.cadete.token}` : '';
 
   async function copiar(t: string) {
     try {
@@ -111,12 +110,14 @@ export default function DiaDePruebaPage() {
                   <strong>PRUEBA</strong>. Aceptalo, marcalo listo e imprimí la comanda.
                 </p>
               </Paso>
-              <Paso n={3} titulo="Asignalo al Cadete de prueba">
-                <p>Con “Armar viaje” o desde la tarjeta, elegí <strong>Cadete de prueba</strong> y despachá. Te va a ofrecer mandarle el seguimiento al cliente por WhatsApp.</p>
+              <Paso n={3} titulo="Asignalo a un cadete de prueba">
+                <p>Con “Armar viaje” o desde la tarjeta, elegí uno de los tres cadetes <strong>Prueba · …</strong> y despachá. Te va a ofrecer mandarle el seguimiento al cliente por WhatsApp.</p>
               </Paso>
               <Paso n={4} titulo="Mirá lo que ve el cadete">
                 <p>Abrí el link del cadete en otro celular: ve sus pedidos, cuánto cobrar, el recorrido y el botón para navegar con Google Maps.</p>
-                {linkCadete && <LinkBox url={linkCadete} etiqueta="app del cadete" />}
+                {(e?.cadetes ?? []).map((c) => (
+                  <LinkBox key={c.id} url={`${origen}/cadete/${c.token}`} etiqueta={`app de ${c.nombre}`} />
+                ))}
               </Paso>
               <Paso n={5} titulo="Hacé que se mueva">
                 <p>

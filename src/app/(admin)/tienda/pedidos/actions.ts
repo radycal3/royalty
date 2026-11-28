@@ -104,6 +104,10 @@ export type CadeteActivo = {
   telefono: string | null;
   posicion: { lat: number; lng: number; rumbo: number | null; actualizado_at: string } | null;
   en_camino: number;
+  /** en_ruta: repartiendo · volviendo: terminó y no avisó que llegó · en_local: disponible · sin_actividad */
+  estado: 'en_ruta' | 'volviendo' | 'en_local' | 'sin_actividad';
+  /** hora en que terminó su último recorrido (volviendo / en_local) */
+  termino_at: string | null;
 };
 
 export type ResumenNoche = {
@@ -168,7 +172,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
           .in('estado', ['nuevo', 'preparando', 'listo', 'en_camino'])
           .order('created_at')
       : Promise.resolve({ data: [], error: null }),
-    admin.from('equipo').select('id, nombre, telefono').eq('rol', 'cadete').eq('activo', true).order('nombre'),
+    admin.from('equipo').select('id, nombre, telefono, en_local_at').eq('rol', 'cadete').eq('activo', true).order('nombre'),
     cargarConfig(admin),
   ]);
   if (delDia.error) throw new Error(delDia.error.message);
@@ -293,14 +297,29 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
   });
 
   const posPor = new Map(((posRes.data || []) as any[]).map((x) => [x.equipo_id, x]));
+  const inicioNoche = new Date(`${hoy}T06:00:00-03:00`).getTime();
   const cadetes: CadeteActivo[] = (cadetesRes.data || []).map((c: any) => {
     const pos = posPor.get(c.id);
+    const enCamino = pedidos.filter((p) => p.cadete_id === c.id && p.estado === 'en_camino').length;
+    const ultima = pedidos
+      .filter((p) => p.cadete_id === c.id && p.estado === 'entregado' && p.entregado_at && p.fecha_operativa === hoy)
+      .reduce<string | null>((a, p) => (!a || p.entregado_at! > a ? p.entregado_at! : a), null);
+    const enLocal = c.en_local_at && new Date(c.en_local_at).getTime() >= inicioNoche ? (c.en_local_at as string) : null;
+    const estado: CadeteActivo['estado'] = enCamino
+      ? 'en_ruta'
+      : ultima && (!enLocal || enLocal < ultima)
+        ? 'volviendo'
+        : enLocal
+          ? 'en_local'
+          : 'sin_actividad';
     return {
+      estado,
+      termino_at: estado === 'volviendo' || estado === 'en_local' ? ultima : null,
       id: c.id,
       nombre: c.nombre,
       telefono: c.telefono,
       posicion: pos ? { lat: Number(pos.lat), lng: Number(pos.lng), rumbo: pos.rumbo == null ? null : Number(pos.rumbo), actualizado_at: pos.actualizado_at } : null,
-      en_camino: pedidos.filter((p) => p.cadete_id === c.id && p.estado === 'en_camino').length,
+      en_camino: enCamino,
     };
   });
 

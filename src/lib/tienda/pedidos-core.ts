@@ -276,7 +276,8 @@ export async function crearPedidoTienda(
 
   // Stock controlado: se descuenta todo junto o nada (función SQL atómica)
   let stockDescontado: unknown[] = [];
-  const aDescontar = Array.from(stock.values());
+  // Los pedidos de prueba no tocan el stock real (al borrarlos no se repondría)
+  const aDescontar = opts.prueba ? [] : Array.from(stock.values());
   if (aDescontar.length) {
     const { data: desc, error: errStock } = await admin.rpc('tienda_descontar_stock', { p_items: aDescontar });
     if (errStock) {

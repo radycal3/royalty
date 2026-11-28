@@ -143,6 +143,30 @@ function pasosHasta(p: PedidoTablero, destino: EstadoPedido): EstadoPedido[] | n
   return ORDEN_ESTADOS.slice(i + 1, j + 1).filter((e) => e !== 'en_camino' || destino === 'en_camino');
 }
 
+/** Demora por etapa (se marca en rojo en la tarjeta). null = va bien. */
+function demoraDe(p: PedidoTablero, ahora: number, requiereConf: boolean): string | null {
+  if (p.estado === 'nuevo') {
+    // Si todavía espera el OK del cliente por WhatsApp no es demora del local
+    const esperaOk = requiereConf && p.origen !== 'mostrador' && !p.confirmado_at;
+    if (esperaOk) return null;
+    const m = minutosDesde(p.confirmado_at || p.created_at, ahora);
+    return m >= 5 ? `Sin aceptar hace ${m}′` : null;
+  }
+  if (p.estado === 'preparando') {
+    const m = minutosDesde(p.aceptado_at || p.created_at, ahora);
+    return m >= 25 ? `Demorado en cocina · ${m}′` : null;
+  }
+  if (p.estado === 'listo' && p.tipo_entrega === 'delivery') {
+    const m = minutosDesde(p.listo_at || p.created_at, ahora);
+    return m >= 12 ? `Esperando cadete hace ${m}′` : null;
+  }
+  if (p.estado === 'listo' && p.tipo_entrega === 'retiro') {
+    const m = minutosDesde(p.listo_at || p.created_at, ahora);
+    return m >= 20 ? `Listo hace ${m}′, no lo retiraron` : null;
+  }
+  return null;
+}
+
 function siguiente(p: PedidoTablero): { estado: EstadoPedido; label: string } | null {
   switch (p.estado) {
     case 'nuevo':
@@ -677,6 +701,8 @@ export default function CentroPedidosPage() {
       {tablero && (
         <PanelEfectivoCadetes
           pedidos={tablero.pedidos}
+          cadetes={tablero.cadetes}
+          ahora={ahora}
           noche={tablero.fecha}
           ocupado={ocupado === 'efectivo'}
           onRecibir={(cadeteId, ids, monto) =>
@@ -1055,6 +1081,7 @@ function TarjetaPedido({
   const pideCadete = sig?.estado === 'en_camino';
   const requiereConf = useContext(ConfirmacionCtx);
   const esperandoOk = requiereConf && !p.confirmado_at && p.origen !== 'mostrador' && (p.estado === 'nuevo' || p.estado === 'preparando');
+  const demora = demoraDe(p, ahora, requiereConf);
 
   return (
     <article
@@ -1104,6 +1131,11 @@ function TarjetaPedido({
         </div>
         {p.estado === 'en_camino' && etaMin != null && (
           <p className="mt-0.5 text-[11px] font-semibold text-brand">Llega en ~{etaMin} min</p>
+        )}
+        {demora && (
+          <p className="mt-1 flex items-center gap-1 rounded-lg bg-negative px-2 py-1 text-[11px] font-bold text-white">
+            <AlertTriangle className="h-3 w-3" /> {demora}
+          </p>
         )}
         {p.estado === 'cancelado' && (
           <p className="mt-1 rounded-lg bg-negative-bg px-2 py-1 text-[11px] font-semibold leading-snug text-negative">
