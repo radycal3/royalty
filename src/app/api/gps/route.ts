@@ -2,6 +2,8 @@
 // (Android / iOS). Con el celular bloqueado, una página web no puede mandar el
 // GPS; Traccar Client sí, y la envía a esta URL.
 //
+// Solo se guarda mientras el cadete reparte (pedidos en camino o volviendo).
+//
 // Configuración en el celular del cadete:
 //   Identificador del dispositivo = su código personal (el token de su link)
 //   URL del servidor             = https://www.royaltyburgers.club/api/gps
@@ -66,6 +68,22 @@ async function guardar(l: Lectura | null): Promise<NextResponse> {
   const { data: cad } = await admin.from('equipo').select('id, rol, activo').eq('acceso_token', l.id).maybeSingle();
   // 200 igual ante un código inválido: no le damos pistas a quien pruebe códigos
   if (!cad || cad.rol !== 'cadete' || !cad.activo) return new NextResponse('ok', { status: 200 });
+  // Solo mientras trabaja: con pedidos en camino o volviendo (hasta 45 min de su
+  // última entrega). Así puede dejar la app prendida siempre sin que se guarde
+  // dónde está fuera del reparto.
+  const [{ count: enCamino }, { data: ultima }] = await Promise.all([
+    admin.from('tienda_pedidos').select('id', { count: 'exact', head: true }).eq('cadete_id', cad.id).eq('estado', 'en_camino'),
+    admin
+      .from('tienda_pedidos')
+      .select('entregado_at')
+      .eq('cadete_id', cad.id)
+      .eq('estado', 'entregado')
+      .order('entregado_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const volviendo = !!ultima?.entregado_at && Date.now() - new Date(ultima.entregado_at).getTime() < 45 * 60000;
+  if (!enCamino && !volviendo) return new NextResponse('ok', { status: 200 });
   await admin.from('cadetes_posicion').upsert(
     {
       equipo_id: cad.id,

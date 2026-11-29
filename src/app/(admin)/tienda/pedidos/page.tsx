@@ -326,7 +326,15 @@ export default function CentroPedidosPage() {
   }, [sinVer.length]);
 
   const pedidos = tablero?.pedidos ?? [];
-  const visibles = useMemo(() => filtrarPedidos(pedidos, filtros), [pedidos, filtros]);
+  // Pedidos de noches anteriores que quedaron sin cerrar: van aparte, no se mezclan con los de hoy
+  const deOtraNoche = useMemo(
+    () => (tablero ? pedidos.filter((p) => p.fecha_operativa !== tablero.fecha && p.estado !== 'entregado' && p.estado !== 'cancelado') : []),
+    [pedidos, tablero]
+  );
+  const visibles = useMemo(
+    () => filtrarPedidos(tablero ? pedidos.filter((p) => p.fecha_operativa === tablero.fecha) : pedidos, filtros),
+    [pedidos, filtros, tablero]
+  );
   const etiquetasUsadas = useMemo(() => Array.from(new Set(pedidos.flatMap((p) => p.etiquetas))).sort(), [pedidos]);
   const porEstado = useMemo(() => {
     const m = new Map<EstadoPedido, PedidoTablero[]>();
@@ -765,6 +773,38 @@ export default function CentroPedidosPage() {
             <SquareCheck className="h-4 w-4" /> {seleccionando ? 'Listo' : 'Seleccionar'}
           </Button>
         </div>
+      )}
+
+      {/* Quedaron abiertos de noches anteriores */}
+      {deOtraNoche.length > 0 && (
+        <section className="rounded-2xl border border-negative/40 bg-negative-bg/50 p-3">
+          <p className="text-sm font-semibold text-negative">
+            {deOtraNoche.length === 1 ? 'Quedó 1 pedido sin cerrar' : `Quedaron ${deOtraNoche.length} pedidos sin cerrar`} de una noche anterior. Cerralos así no se
+            mezclan con los de hoy (cuentan para su noche, también los viajes del cadete).
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {deOtraNoche.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-surface px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold text-text-primary">#{p.numero}</span> {p.cliente_nombre} · {ESTADOS_LABEL[p.estado]}
+                  {p.cadete_nombre ? ` · ${p.cadete_nombre}` : ''}
+                  <span className="text-text-muted"> · noche del {p.fecha_operativa.slice(8, 10)}/{p.fecha_operativa.slice(5, 7)}</span>
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => setAbierto(p.id)}>
+                  Ver
+                </Button>
+                {p.estado === 'en_camino' || p.estado === 'listo' ? (
+                  <Button size="sm" variant="gold" loading={ocupado === p.id} onClick={() => moverConImpresion(p, 'entregado')}>
+                    Entregado
+                  </Button>
+                ) : null}
+                <Button size="sm" variant="secondary" onClick={() => setCancelando(p)}>
+                  Cancelar
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* Kanban */}
