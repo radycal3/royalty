@@ -260,6 +260,9 @@ export default function AppCadete({ token }: { token: string }) {
   const [ahora, setAhora] = useState(() => Date.now());
   const [navegando, setNavegando] = useState(false);
   const vistosListos = useRef<Set<string>>(new Set());
+  // Volvió a la app después de estar en Google Maps / WhatsApp con pedidos en camino
+  const [volvioDeAfuera, setVolvioDeAfuera] = useState(false);
+  const salioAt = useRef<number | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -292,6 +295,24 @@ export default function AppCadete({ token }: { token: string }) {
 
   const paradas = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'en_camino') : []), [listo]);
   const misListos = useMemo(() => (listo ? listo.mios.filter((p) => p.estado === 'listo') : []), [listo]);
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        salioAt.current = Date.now();
+      } else if (salioAt.current && Date.now() - salioAt.current > 45_000 && paradas.length > 0 && !navegando) {
+        setVolvioDeAfuera(true);
+        salioAt.current = null;
+      } else {
+        salioAt.current = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [paradas.length, navegando]);
+  useEffect(() => {
+    if (navegando || paradas.length === 0) setVolvioDeAfuera(false);
+  }, [navegando, paradas.length]);
+
   // Sin paradas pendientes, la navegación se cierra sola
   useEffect(() => {
     if (navegando && paradas.length === 0) setNavegando(false);
@@ -429,6 +450,30 @@ export default function AppCadete({ token }: { token: string }) {
             </p>
             <p className="mt-2 inline-flex rounded-full bg-black/80 px-4 py-2 text-sm font-bold text-[#e8c873]">Entendido</p>
           </button>
+        )}
+
+        {/* Volvió de otra app: que siga con el navegador de acá */}
+        {volvioDeAfuera && paradas.length > 0 && (
+          <div className="rounded-3xl border-2 border-[#e8c873] bg-[#2a2010] p-4">
+            <p className="text-[17px] font-bold leading-snug text-white">Mientras estabas en otra app, el cliente no te veía moverte</p>
+            <p className="mt-1 text-sm text-white/70">Usá “Navegar” desde acá: te guía con voz igual que Google Maps y el cliente te ve en vivo.</p>
+            <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  desbloquearAudio();
+                  setVolvioDeAfuera(false);
+                  setNavegando(true);
+                }}
+                className="rounded-2xl bg-gradient-to-b from-[#e3c06a] to-[#b8903b] px-4 py-3.5 text-base font-bold text-[#15120e]"
+              >
+                🧭 Navegar desde acá
+              </button>
+              <button type="button" onClick={() => setVolvioDeAfuera(false)} className="rounded-2xl border border-white/20 px-4 py-3.5 text-sm font-semibold text-white/70">
+                Cerrar
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Próxima parada */}

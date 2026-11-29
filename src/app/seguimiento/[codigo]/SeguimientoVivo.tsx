@@ -214,19 +214,30 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
   const estimando = s.estado === 'en_camino' && !!s.cadete && !!ruta && ruta.geometria.length > 1 && edadGps > 25;
   let avance = 0;
   let motoEstimada: { lat: number; lng: number; rumbo: number | null } | null = null;
+  // La estimación ya "llegó" a donde podía llegar: no sabemos más hasta que vuelva el GPS
+  let sinDatos = false;
   if (estimando && ruta) {
-    const velocidad = ruta.segundos > 0 ? (ruta.metros / ruta.segundos) * 0.9 : 6; // m/s
-    const tope = (ruta.tramos[0]?.metros ?? ruta.metros) * 0.92;
-    avance = Math.min(tope, Math.max(0, edadGps - 15) * velocidad);
+    // Moto en ciudad (semáforos, esquinas): más lenta que el auto de OSRM
+    const velocidad = ruta.segundos > 0 ? (ruta.metros / ruta.segundos) * 0.75 : 5; // m/s
+    const tope = (ruta.tramos[0]?.metros ?? ruta.metros) * 0.85;
+    const crudo = Math.max(0, edadGps - 15) * velocidad;
+    avance = Math.min(tope, crudo);
+    sinDatos = crudo >= tope;
     motoEstimada = puntoEnRuta(ruta.geometria, avance);
   }
+  // Hace cuánto (y desde dónde) tenemos la ubicación real
+  const gpsFresco = !!s.cadete && edadGps <= 60;
   const etaSeg =
     s.estado === 'en_camino' && ruta && calculadaAt
       ? estimando
-        ? Math.max(60, ((ruta.metros - avance) / Math.max(1, ruta.metros)) * ruta.segundos + antes * SEGUNDOS_POR_ENTREGA)
+        ? Math.max(120, ((ruta.metros - avance) / Math.max(1, ruta.metros)) * ruta.segundos + antes * SEGUNDOS_POR_ENTREGA)
         : Math.max(60, ruta.segundos + antes * SEGUNDOS_POR_ENTREGA - (ahora - calculadaAt) / 1000)
       : null;
-  const etaMin = etaSeg != null ? aMinutos(etaSeg) : s.cadete ? s.cadete.minutos : null;
+  // Sin datos nuevos no inventamos minutos: se muestra "En breve" en vez de "~1 min" eterno
+  const etaMin = sinDatos ? null : etaSeg != null ? aMinutos(etaSeg) : s.cadete ? s.cadete.minutos : null;
+  // "Llegando" solo con ubicación REAL y reciente, cerca de verdad
+  const llegandoDeVerdad = gpsFresco && !estimando && ((etaMin != null && etaMin <= 1) || (ruta != null && ruta.metros < 250));
+  const salioHace = s.salio_at ? Math.max(1, Math.round((ahora - new Date(s.salio_at).getTime()) / 60000)) : null;
   const progreso = etaSeg != null && etaInicial ? Math.min(0.97, Math.max(0.04, 1 - etaSeg / etaInicial)) : null;
   const kmRuta = ruta ? Math.round((Math.max(0, ruta.metros - avance) / 1000) * 10) / 10 : s.cadete?.km_restantes ?? null;
   const textoAntes = antes > 0 ? `Antes entrega ${antes} pedido${antes === 1 ? '' : 's'}` : 'Sos la próxima entrega';
@@ -234,8 +245,10 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
     s.estado === 'en_camino'
       ? s.cadete
         ? {
-            grande: etaMin != null && etaMin <= 1 ? `¡${s.cadete.nombre} está llegando!` : `${s.cadete.nombre} viene en camino`,
-            chico: `${textoAntes}${kmRuta != null ? ` · a ${kmRuta.toString().replace('.', ',')} km` : ''}`,
+            grande: llegandoDeVerdad ? `¡${s.cadete.nombre} está llegando!` : `${s.cadete.nombre} viene en camino`,
+            chico: sinDatos
+              ? `${textoAntes}${salioHace ? ` · salió hace ${salioHace} min` : ''}`
+              : `${textoAntes}${kmRuta != null ? ` · a ${kmRuta.toString().replace('.', ',')} km` : ''}`,
           }
         : {
             grande: 'Tu pedido está en camino',
@@ -309,7 +322,12 @@ export default function SeguimientoVivo({ codigo, inicial }: { codigo: string; i
           </div>
 
           <div className="mt-8" aria-live="polite">
-            {s.estado === 'en_camino' && s.cadete && etaMin != null ? (
+            {s.estado === 'en_camino' && s.cadete && sinDatos ? (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold">Llega</p>
+                <p className="rb-texto-oro mt-1 font-display text-[64px] leading-[0.95]">en breve</p>
+              </div>
+            ) : s.estado === 'en_camino' && s.cadete && etaMin != null ? (
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.3em] text-gold">Llega en</p>
                 <p className="rb-texto-oro mt-1 font-display text-[88px] leading-[0.9] tabular-nums">
