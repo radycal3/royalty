@@ -83,7 +83,8 @@ export async function crearConsumoCongelado(
     nota: input.nota,
     origen: input.origen,
   };
-  if (input.registradoPor) cabecera.registrado_por = input.registradoPor;
+  // consumo_interno en producción no tiene columna registrado_por (la tabla es anterior
+  // a la migración 018): no se envía, si no el insert falla.
 
   const { data: consumo, error: errC } = await admin
     .from('consumo_interno')
