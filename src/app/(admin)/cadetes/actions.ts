@@ -11,8 +11,9 @@
 //   pago_cadete = GREATEST(base_minima_usada, viajes × valor_viaje_usado)
 //
 // Premio Royal (migración 042, regla confirmada por Lucas el 22-nov-2026):
-//   POR NOCHE, cada `viajes_por_royal` viajes completos → 1 Royal simple.
-//   royals_ganadas = floor(viajes / viajes_por_royal_usado)
+//   POR NOCHE, con `viajes_por_royal` viajes o más → 1 Royal simple (máximo 1
+//   por noche, aunque haga el doble: regla de Lucas, 1-dic-2026).
+//   royals_ganadas = viajes >= viajes_por_royal_usado ? 1 : 0
 //   Las Royals de cada noche se registran como UN consumo interno con
 //   origen 'cadetes' (costo + ingredientes congelados; el stock las descuenta).
 //   En el P&L van dentro del costo de delivery, como renglón propio.

@@ -244,7 +244,7 @@ export default function CadetesTiendaPage() {
               <StatCard emphasis label="A rendir (total)" value={formatARS(Math.max(0, totales.saldo))} hint={totales.saldo < 0 ? `El local paga ${formatARS(-totales.saldo)}` : 'cobrado − entregado − pagos'} />
               <StatCard label="Efectivo cobrado" value={formatARS(totales.efectivo)} hint={`${totales.entregas} entregas · ya entregado ${formatARS(totales.entregado)}`} />
               <StatCard label="Pago a cadetes" value={formatARS(totales.pago)} hint={`${totales.viajes} viajes · base ${formatARS(datos.tarifa.base)}`} />
-              <StatCard label="Royals ganadas" value={totales.royals} tone="gold" icon={<Crown className="h-4 w-4" />} hint={`1 cada ${datos.tarifa.viajesPorRoyal} viajes`} />
+              <StatCard label="Royals ganadas" value={totales.royals} tone="gold" icon={<Crown className="h-4 w-4" />} hint={`1 por cadete con ${datos.tarifa.viajesPorRoyal}+ viajes`} />
             </div>
 
             {datos.rendicion.length === 0 ? (

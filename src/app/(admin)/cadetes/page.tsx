@@ -543,10 +543,9 @@ export default function CadetesPage() {
             <Sparkles className="h-5 w-5" />
           </span>
           <div className="text-sm leading-relaxed text-text-secondary">
-            <span className="font-semibold text-text-primary">Premio Royal:</span> por cada{' '}
-            <strong className="text-text-primary">{config.viajesPorRoyal} viajes en una noche</strong>, el cadete gana una{' '}
-            {config.productoRoyal?.nombre ?? 'Royal simple'} gratis ({config.viajesPorRoyal}–{config.viajesPorRoyal * 2 - 1} viajes = 1,{' '}
-            {config.viajesPorRoyal * 2}–{config.viajesPorRoyal * 3 - 1} = 2…). Su costo se suma al de cadetería como renglón propio y el stock la
+            <span className="font-semibold text-text-primary">Premio Royal:</span> si hace{' '}
+            <strong className="text-text-primary">{config.viajesPorRoyal} viajes o más en una noche</strong>, el cadete gana una{' '}
+            {config.productoRoyal?.nombre ?? 'Royal simple'} gratis (máximo 1 por noche). Su costo se suma al de cadetería como renglón propio y el stock la
             descuenta sola.
             {!config.productoRoyal && (
               <span className="mt-1 block font-medium text-warning">Falta elegir el producto en Configuración → Productos de consumo.</span>

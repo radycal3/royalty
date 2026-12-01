@@ -88,7 +88,7 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
         entregas: a.entregas,
         viajes: a.viajes,
         pago,
-        royals: t.viajesPorRoyal > 0 ? Math.floor(a.viajes / t.viajesPorRoyal) : 0,
+        royals: t.viajesPorRoyal > 0 && a.viajes >= t.viajesPorRoyal ? 1 : 0, // máx. 1 por noche
         efectivo: a.efectivo,
         entregado: a.entregado,
         saldo: a.efectivo - a.entregado - pago,

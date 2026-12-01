@@ -21,7 +21,8 @@ function num(valor: unknown): number {
 
 export function calcRoyals(viajes: number, umbral: number | null): number {
   if (!umbral || umbral <= 0 || viajes <= 0) return 0;
-  return Math.floor(viajes / umbral);
+  // Máximo 1 Royal por noche, por más viajes que haga
+  return viajes >= umbral ? 1 : 0;
 }
 
 export async function leerConfigCadetes(admin: SupabaseClient) {

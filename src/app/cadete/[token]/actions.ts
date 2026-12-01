@@ -177,7 +177,7 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       pagoEstimado: pago,
       baseMinima,
       valorViaje,
-      royals: viajesPorRoyal > 0 ? Math.floor(viajes / viajesPorRoyal) : 0,
+      royals: viajesPorRoyal > 0 && viajes >= viajesPorRoyal ? 1 : 0, // máx. 1 por noche
       viajesPorRoyal,
       efectivoCobrado: efectivo,
       entregado,

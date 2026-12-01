@@ -648,7 +648,7 @@ export default function AppCadete({ token }: { token: string }) {
               label="Royals"
               valor={String(noche.royals)}
               icono={<Crown className="h-3.5 w-3.5 text-[#d9b560]" />}
-              nota={`cada ${noche.viajesPorRoyal}`}
+              nota={`desde ${noche.viajesPorRoyal} viajes`}
             />
           </div>
           <dl className="mt-5 space-y-2.5 text-sm">

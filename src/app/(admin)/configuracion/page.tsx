@@ -225,8 +225,8 @@ export default function ConfiguracionPage() {
             />
           </Field>
           <Field
-            label="Royal gratis: cada cuántos viajes en una noche"
-            hint="Ej.: 10 → con 10 a 19 viajes en una noche el cadete gana 1 Royal simple; con 20 a 29, 2. El costo se suma al de cadetería."
+            label="Royal gratis: desde cuántos viajes en una noche"
+            hint="Ej.: 10 → con 10 viajes o más en una noche el cadete gana 1 Royal simple (máximo 1 por noche). El costo se suma al de cadetería."
           >
             <Input
               type="number"
