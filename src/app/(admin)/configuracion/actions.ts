@@ -27,6 +27,7 @@ export type ConfigAlertas = {
 export type ConfigProductosConsumo = {
   productoConsumoEmpleado: string | null; // id de producto
   productoConsumoCadete: string | null;
+  equipoPorNoche: number; // cuántas come el equipo cada noche (Vie/Sáb/Dom); 0 = no se carga sola
 };
 
 export type ProductoOpcion = {
@@ -237,11 +238,12 @@ export async function obtenerConfigProductosConsumo(): Promise<ConfigProductosCo
   const { data: user } = await supabase.auth.getUser();
   if (!user.user) throw new Error('No autenticado');
 
-  const map = await leerClaves(supabase, ['producto_consumo_empleado', 'producto_consumo_cadete']);
+  const map = await leerClaves(supabase, ['producto_consumo_empleado', 'producto_consumo_cadete', 'consumo_equipo_por_noche']);
 
   return {
     productoConsumoEmpleado: map.get('producto_consumo_empleado') || null,
     productoConsumoCadete: map.get('producto_consumo_cadete') || null,
+    equipoPorNoche: map.has('consumo_equipo_por_noche') ? parseNumero(map.get('consumo_equipo_por_noche')) : 3,
   };
 }
 
@@ -259,6 +261,13 @@ export async function guardarConfigProductosConsumo(
   try {
     await actualizarClave(supabase, 'producto_consumo_empleado', config.productoConsumoEmpleado);
     await actualizarClave(supabase, 'producto_consumo_cadete', config.productoConsumoCadete);
+    const n = Math.max(0, Math.floor(config.equipoPorNoche || 0));
+    const { data: upd } = await supabase.from('configuracion').update({ valor: String(n) }).eq('clave', 'consumo_equipo_por_noche').select('id');
+    if (!upd?.length) {
+      await supabase
+        .from('configuracion')
+        .insert({ clave: 'consumo_equipo_por_noche', valor: String(n), descripcion: 'Unidades que come el equipo cada noche (Vie/Sáb/Dom)' });
+    }
     return { ok: true };
   } catch (err) {
     return { ok: false, mensaje: err instanceof Error ? err.message : 'Error al guardar' };

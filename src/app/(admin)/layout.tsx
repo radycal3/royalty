@@ -2,6 +2,8 @@ import Sidebar from '@/components/layout/Sidebar'
 import AdminHeader from '@/components/layout/AdminHeader'
 import CommandPalette from '@/components/layout/CommandPalette'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { asegurarConsumoEquipo } from '@/lib/consumo/equipo'
 
 // El rol decide qué ve el menú (el tomador de pedidos ve solo su parte).
 // El acceso real lo controlan el middleware y cada server action.
@@ -23,6 +25,8 @@ export default async function AdminLayout({
   children: React.ReactNode
 }) {
   const rol = await rolActual()
+  // Cena del equipo de las noches que falten (rápido si ya está al día)
+  if (rol === 'admin') await asegurarConsumoEquipo(createAdminClient())
   return (
     <div className="min-h-screen bg-grain">
       <Sidebar rol={rol} />

@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rangoAnterior, type Rango } from '@/lib/dashboard/rangos';
+import { asegurarConsumoEquipo } from '@/lib/consumo/equipo';
 
 // ─── Types de datos (no de rango — esos viven en lib/dashboard/rangos.ts) ──
 
@@ -297,6 +298,7 @@ export async function obtenerKpisRango(rango: Rango): Promise<KpisConDelta> {
   const { data: user } = await supabase.auth.getUser();
   if (!user.user) throw new Error('No autenticado');
 
+  await asegurarConsumoEquipo(createAdminClient());
   const actual = await calcularKpis(supabase, rango.desde, rango.hasta);
 
   const rAnterior = rangoAnterior(rango);

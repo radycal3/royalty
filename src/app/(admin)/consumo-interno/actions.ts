@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { crearConsumoCongelado } from '@/lib/consumo/registrar-core';
+import { asegurarConsumoEquipo } from '@/lib/consumo/equipo';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -112,6 +113,7 @@ export async function obtenerConsumosPeriodo(
 ): Promise<ConsumoResumen> {
   await exigirAdmin();
   const supabase = await createClient();
+  await asegurarConsumoEquipo(createAdminClient());
 
   // Semana operativa completa (viernes a jueves, 7 días) para incluir consumo
   // cargado Lun-Jue, coherente con el dashboard y con obtenerGastosPeriodo.

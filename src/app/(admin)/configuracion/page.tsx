@@ -374,6 +374,20 @@ export default function ConfiguracionPage() {
                   ))}
                 </Select>
               </Field>
+              <Field
+                label="Cena del equipo: cuántas por noche (Vie/Sáb/Dom)"
+                hint="Se cargan solas en Consumo interno cada noche que abre, con el producto de empleado. Si una noche no abrieron, borrala en Consumo interno. 0 = no se cargan."
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={productosConsumo.equipoPorNoche}
+                  onChange={(e) =>
+                    setProductosConsumo({ ...productosConsumo, equipoPorNoche: parseInt(e.target.value, 10) || 0 })
+                  }
+                />
+              </Field>
               <Field label="Producto para consumo de cadete (Royal que gana por viajes)">
                 <Select
                   value={productosConsumo.productoConsumoCadete || ''}
