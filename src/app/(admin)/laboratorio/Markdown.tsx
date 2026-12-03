@@ -8,13 +8,17 @@ import React from 'react';
 
 function inline(text: string, keyBase: string): React.ReactNode[] {
   const out: React.ReactNode[] = [];
-  const re = /\*\*([^*]+)\*\*/g;
+  const re = /\*\*([^*]+)\*\*|(?<![\w])_([^_\n]+)_(?![\w])/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) out.push(text.slice(last, m.index));
-    out.push(<strong key={`${keyBase}-b${i++}`} className="font-semibold text-text-primary">{m[1]}</strong>);
+    out.push(
+      m[1] !== undefined
+        ? <strong key={`${keyBase}-b${i++}`} className="font-semibold text-text-primary">{m[1]}</strong>
+        : <em key={`${keyBase}-i${i++}`} className="italic">{m[2]}</em>
+    );
     last = re.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));

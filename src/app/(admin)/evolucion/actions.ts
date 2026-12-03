@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { programarMesaSemanal } from '@/lib/mesa/semanal';
 import type { Rango } from '@/lib/dashboard/rangos';
 import type { KpisPeriodo, ProductoRanking, GastoDesglose } from '../dashboard/actions';
 
@@ -212,6 +213,9 @@ export async function cerrarPeriodo(
       };
     }
   }
+
+  // La mesa de socios se reúne sola con la semana recién cerrada (si está activado)
+  if (rango.tipo === 'semana') await programarMesaSemanal(user.user.id);
 
   return { ok: true };
 }

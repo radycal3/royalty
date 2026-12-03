@@ -348,3 +348,18 @@ main button {
     content: " (WhatsApp)";
   }
 }
+
+/* Mesa de socios: cursor mientras un integrante escribe */
+.rb-cursor > div > :last-child::after {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.12em;
+  background: var(--color-gold);
+  animation: rb-parpadeo 1s steps(2, start) infinite;
+}
+@keyframes rb-parpadeo {
+  to { visibility: hidden; }
+}

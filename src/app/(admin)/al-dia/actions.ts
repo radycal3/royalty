@@ -12,6 +12,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { programarMesaSemanal } from '@/lib/mesa/semanal';
 import { buildRangoSemana } from '@/lib/dashboard/rangos';
 import { importarMetaAds } from '../gastos/actions-meta-ads';
 import { obtenerKpisRango, obtenerRankingProductos, obtenerGastosDesglose } from '../dashboard/actions';
@@ -406,6 +407,9 @@ export async function cerrarSemanasLote(
       resultados.push({ viernes: v, label: rango.label, ok: false, mensaje: e instanceof Error ? e.message : 'Error al cerrar' });
     }
   }
+
+  // La mesa de socios se reúne sola con la última semana cerrada (si está activado)
+  if (resultados.some((r) => r.ok)) await programarMesaSemanal(null);
 
   return { resultados };
 }
