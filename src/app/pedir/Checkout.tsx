@@ -36,6 +36,7 @@ type DatosCliente = {
   tipo: TipoEntrega;
   edificio?: 'casa' | 'edificio';
   pisoDepto?: string;
+  medio?: MedioPago;
 };
 
 function leerCliente(): Partial<DatosCliente> {
@@ -149,6 +150,7 @@ export default function Checkout({
     if (c.referencia) setReferencia(c.referencia);
     if (c.edificio) setEdificio(c.edificio);
     if (c.pisoDepto) setPisoDepto(c.pisoDepto);
+    if (c.medio && medios.some((m) => m.key === c.medio)) setMedio(c.medio);
     if (c.tipo && tiposDisponibles.includes(c.tipo)) setTipo(c.tipo);
     else if (!tiposDisponibles.includes(tipo) && tiposDisponibles[0]) setTipo(tiposDisponibles[0]);
     setError(null);
@@ -238,7 +240,7 @@ export default function Checkout({
     try {
       if (!mostrador) localStorage.setItem(
         CLAVE_CLIENTE,
-        JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo, edificio, pisoDepto } satisfies DatosCliente)
+        JSON.stringify({ nombre: nombre.trim(), telefono, direccion: dir.direccion, lat: dir.lat, lng: dir.lng, referencia, tipo, edificio, pisoDepto, medio } satisfies DatosCliente)
       );
     } catch {
       /* modo privado: no se recuerdan los datos */
