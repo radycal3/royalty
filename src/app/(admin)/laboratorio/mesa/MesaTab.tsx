@@ -559,7 +559,7 @@ function SesionEnVivo({ id, onVolver }: { id: string; onVolver: () => void; onAb
       {s.estado === 'error' && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-negative/40 bg-negative-bg/60 p-4">
           <p className="min-w-0 flex-1 text-sm text-negative">
-            La reunión se interrumpió{s.error ? `: ${s.error}` : ''}. Lo que ya se dijo quedó guardado.
+            La reunión se interrumpió{s.errorPaso ? `: ${s.errorPaso.includes('credit balance') ? 'se terminó el crédito de la API de Anthropic (cargá saldo en console.anthropic.com → Billing)' : s.errorPaso}` : ''}. Lo que ya se dijo quedó guardado.
           </p>
           <Button
             size="sm"

@@ -461,8 +461,16 @@ async function hablar(ctx: Ctx, o: HablarOpts): Promise<string> {
     await guardar(true, texto ? 'listo' : 'error');
   } catch (e) {
     const cortado = abort.signal.aborted;
-    texto = limpiarTexto(texto) + (cortado ? '\n\n_(Se cortó por tiempo.)_' : `\n\n_(Error: ${e instanceof Error ? e.message : 'desconocido'})_`);
-    await guardar(true, texto.trim().length > 40 ? 'listo' : 'error');
+    const previo = limpiarTexto(texto);
+    if (cortado) {
+      texto = previo + '\n\n_(Se cortó por tiempo.)_';
+      await guardar(true, previo.length > 40 ? 'listo' : 'error');
+    } else {
+      // Error de la API: no se mezcla el mensaje técnico con el debate; el paso se reintenta entero.
+      texto = previo;
+      await guardar(true, 'error');
+      throw e;
+    }
   } finally {
     clearTimeout(corte);
   }
@@ -512,13 +520,13 @@ async function precalentar(ctx: Ctx, conWeb = false) {
 async function rondaParalela(ctx: Ctx, fase: string, instr: string, effort: 'medium' | 'high', t0: number) {
   const asientos = ctx.s.asientos;
   await precalentar(ctx);
-  await Promise.all(
-    asientos.map((a, i) =>
-      hablar(ctx, { asiento: a, fase, instr, effort, t0, dirigidoA: fase === 'replica' ? 'lucas' : undefined, orden: ordenBase(ctx) + i + 1 }).catch((e) =>
-        console.error('mesa', fase, a, e)
-      )
-    )
+  const res = await Promise.allSettled(
+    asientos.map((a, i) => hablar(ctx, { asiento: a, fase, instr, effort, t0, dirigidoA: fase === 'replica' ? 'lucas' : undefined, orden: ordenBase(ctx) + i + 1 }))
   );
+  const fallas = res.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  // Si falló más de un tercio de la mesa, la ronda no sirve: se marca error y se puede reintentar.
+  if (fallas.length > Math.floor(asientos.length / 3)) throw fallas[0].reason;
+  for (const f of fallas) console.error('mesa', fase, f.reason);
 }
 
 // ─── Propuestas (estructuradas) ───────────────────────────────────────────

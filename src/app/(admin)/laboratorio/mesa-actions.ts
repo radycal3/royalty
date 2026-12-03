@@ -57,7 +57,7 @@ export type SesionVista = {
   pasoIdx: number;
   corriendo: boolean;
   latidoAt: string | null;
-  error: string | null;
+  errorPaso: string | null;
   propuestas: { version: number; items: PropuestaVista[] } | null;
   createdAt: string;
   updatedAt: string;
@@ -180,7 +180,7 @@ export async function obtenerSesionMesa(id: string): Promise<SesionVista | { err
     pasoIdx: s.paso_idx,
     corriendo: s.corriendo,
     latidoAt: s.latido_at,
-    error: s.error,
+    errorPaso: s.error,
     propuestas: s.propuestas
       ? {
           version: s.propuestas.version,
