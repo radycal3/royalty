@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/tienda/pedidos-core';
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
-import { limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
+import { MOTIVO_AUTO_CANCELADO, cancelarNuevosVencidos, limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
 import { calcularLinea, fechaOperativa, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
 import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros, turnoAbierto } from '@/lib/tienda/caja';
 import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
@@ -167,6 +167,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
 
   await sincronizarCobros(admin).catch(() => undefined);
   await limpiarPruebasVencidas(admin);
+  await cancelarNuevosVencidos(admin);
   const [delDia, abiertos, cadetesRes, config] = await Promise.all([
     admin.from('tienda_pedidos').select(select).eq('fecha_operativa', noche).order('created_at'),
     // Pedidos de noches anteriores que quedaron sin terminar (solo al mirar hoy)
@@ -185,7 +186,22 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
   if (abiertos.error) throw new Error(abiertos.error.message);
   if (cadetesRes.error) throw new Error(cadetesRes.error.message);
 
-  const filas = [...(abiertos.data || []), ...(delDia.data || [])] as any[];
+  // Los que se cancelaron solos en las últimas 24 h (de noches anteriores) se
+  // muestran hoy en Cancelados, para que se vean.
+  const autoCancelados =
+    noche === hoy
+      ? (
+          await admin
+            .from('tienda_pedidos')
+            .select(select)
+            .lt('fecha_operativa', noche)
+            .eq('estado', 'cancelado')
+            .like('cancelado_motivo', `${MOTIVO_AUTO_CANCELADO}%`)
+            .gte('cancelado_at', new Date(Date.now() - 24 * 3600_000).toISOString())
+            .order('created_at')
+        ).data || []
+      : [];
+  const filas = [...autoCancelados, ...(abiertos.data || []), ...(delDia.data || [])] as any[];
   const ids = filas.map((p) => p.id);
 
   const [itemsRes, eventosRes, posRes, movsRes] = await Promise.all([

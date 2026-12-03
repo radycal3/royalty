@@ -5,6 +5,7 @@
 // nunca el teléfono del cadete ni datos de otros clientes.
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { cancelarNuevosVencidos } from '@/lib/tienda/limpieza';
 import { distanciaKm } from '@/lib/tienda/calculo';
 import { estadoSellos } from '@/lib/tienda/sellos';
 import type { EstadoPedido, OpcionCongelada } from '@/lib/tienda/tipos';
@@ -74,6 +75,7 @@ export type Seguimiento = {
 export async function obtenerSeguimiento(codigo: string): Promise<Seguimiento | null> {
   if (!/^[A-Z0-9]{10}$/.test(codigo || '')) return null;
   const admin = createAdminClient();
+  await cancelarNuevosVencidos(admin);
 
   const { data: p } = await admin
     .from('tienda_pedidos')

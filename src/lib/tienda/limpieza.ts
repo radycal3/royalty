@@ -31,3 +31,32 @@ export async function limpiarPruebasVencidas(admin: SupabaseClient): Promise<num
     return 0;
   }
 }
+
+// ─── Pedidos nuevos sin aceptar ──────────────────────────────────────────────
+// Un pedido que sigue en "nuevo" 24 h después de hecho se cancela solo, con
+// motivo visible (queda en la columna Cancelados, no se borra). Se llama desde
+// el panel, el layout de admin y el seguimiento; como mucho una vez por minuto.
+
+export const MOTIVO_AUTO_CANCELADO = 'Cancelado automático: no se aceptó en 24 h';
+let ultimaAuto = 0;
+
+export async function cancelarNuevosVencidos(admin: SupabaseClient): Promise<number> {
+  if (Date.now() - ultimaAuto < 60_000) return 0;
+  ultimaAuto = Date.now();
+  try {
+    const limite = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { data } = await admin.from('tienda_pedidos').select('id, pagado').eq('estado', 'nuevo').lt('created_at', limite).limit(100);
+    if (!data?.length) return 0;
+    // import dinámico: pedidos-core es pesado y así se evita un ciclo de imports
+    const { cambiarEstadoPedido } = await import('./pedidos-core');
+    let n = 0;
+    for (const p of data) {
+      const motivo = p.pagado ? `${MOTIVO_AUTO_CANCELADO} · ESTABA PAGADO: hay que devolver la plata` : MOTIVO_AUTO_CANCELADO;
+      const r = await cambiarEstadoPedido(admin, p.id, 'cancelado', { motivo, detalle: `${motivo} · sistema` });
+      if (r.ok) n++;
+    }
+    return n;
+  } catch {
+    return 0;
+  }
+}
