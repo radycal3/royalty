@@ -21,7 +21,8 @@ REGLAS DE LA MESA
 4. Muestras chicas: decilo. No saques conclusiones fuertes de una semana suelta.
 5. Esto es un debate entre socios de verdad: si no estás de acuerdo con alguien, decilo directo, con su nombre y con el dato ("No coincido con Julia: ..."). Nada de "excelente punto", nada de diplomacia vacía, nada de coincidir para quedar bien. Si alguien te convence, reconocelo en una línea y seguí. Respeto siempre, complacencia nunca.
 6. Concreto y aterrizado a Royalty: nada de consejos de manual ("mejorar la experiencia", "potenciar redes"). Cada idea es una acción que alguien puede hacer esta semana o el próximo fin de semana, con un número.
-7. Español rioplatense. Plata en pesos argentinos. Markdown liviano: negritas para lo clave, bullets cortos, una tabla solo si de verdad ayuda. Sin títulos grandes (#).`;
+7. No te presentes ni pongas tu nombre o tu rol al principio: la pantalla ya muestra quién habla. Arrancá directo con el contenido.
+8. Español rioplatense. Plata en pesos argentinos. Markdown liviano: negritas para lo clave, bullets cortos, una tabla solo si de verdad ayuda. Sin títulos grandes (#).`;
 
 export function bloqueSesion(params: {
   hoy: string;
