@@ -7,6 +7,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { TOOLS, ejecutarTool } from '@/lib/laboratorio/tools';
 import { hoyArgentina } from '@/lib/laboratorio/conocimiento';
 import { cargarCatalogoBase, costoReceta, rangoUltimasCerradas, ventasPorProducto } from '@/lib/analisis/catalogo';
+import { NOMBRES_REGISTRO, TOOLS_REGISTRO } from './registro';
 
 const r0 = (n: number) => Math.round(n || 0);
 const r1 = (n: number) => Math.round((n || 0) * 10) / 10;
@@ -53,7 +54,7 @@ const NUEVAS: Anthropic.Beta.BetaTool[] = [
 ];
 
 // Mismo orden siempre (prefijo de caché estable).
-export const TOOLS_MESA: Anthropic.Beta.BetaToolUnion[] = [...TOOLS.filter((t) => t.name !== 'recordar'), ...NUEVAS];
+export const TOOLS_MESA: Anthropic.Beta.BetaToolUnion[] = [...TOOLS.filter((t) => t.name !== 'recordar'), ...NUEVAS, ...TOOLS_REGISTRO];
 
 // Solo Mercado mira afuera.
 export const TOOLS_MESA_CON_WEB: Anthropic.Beta.BetaToolUnion[] = [
@@ -62,6 +63,7 @@ export const TOOLS_MESA_CON_WEB: Anthropic.Beta.BetaToolUnion[] = [
 ];
 
 export async function ejecutarHerramientaMesa(admin: SupabaseClient, name: string, input: any): Promise<unknown> {
+  if (NOMBRES_REGISTRO.has(name)) return { error: 'Esa herramienta es de uso interno de la mesa y no corresponde en este turno. Seguí con tu intervención en texto.' };
   switch (name) {
     case 'matriz_carta':
       return matrizCarta(admin, clamp(input?.semanas, 6, 1, 16));

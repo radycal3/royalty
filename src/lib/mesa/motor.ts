@@ -12,13 +12,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { randomBytes } from 'crypto';
 import { construirAnalisisCompleto } from '@/lib/analisis/analisis-negocio';
 import type { AnalisisCompleto, ScopeAnalisis } from '@/lib/analisis/tipos';
 import { agregarNota, hoyArgentina, leerFicha, leerMemoria } from '@/lib/laboratorio/conocimiento';
 import { ASIENTOS_POR_ID, PRESIDENTE, nombreCorto, type AsientoId } from './asientos';
 import { TOOLS_MESA, TOOLS_MESA_CON_WEB, ejecutarHerramientaMesa } from './herramientas';
+import { EleccionSchema, EvaluacionSchema, PropuestasSchema, VotosSchema } from './registro';
 import {
   MESA_BASE,
   MODELO_MESA,
@@ -542,7 +542,7 @@ function sumarUso(u: Uso, usage: any) {
 // escritura del contexto completo (~30k tokens) por su cuenta.
 async function precalentar(ctx: Ctx, modelo: string, conWeb = false) {
   try {
-    await ctx.anthropic.beta.messages.create({
+    const r = await ctx.anthropic.beta.messages.create({
       model: modelo,
       max_tokens: 0,
       system: ctx.system,
@@ -558,6 +558,12 @@ async function precalentar(ctx: Ctx, modelo: string, conWeb = false) {
         },
       ],
     });
+    // Su costo cuenta para el tope (fila invisible en la pantalla)
+    const uso: Uso = { input: 0, cacheEscritura: 0, cacheLectura: 0, output: 0, busquedas: 0, modelo };
+    sumarUso(uso, r.usage);
+    await ctx.admin
+      .from('mesa_intervenciones')
+      .insert({ sesion_id: ctx.s.id, orden: ordenBase(ctx), paso: ctx.pasoIdx, fase: 'sistema', asiento: 'presidente', contenido: '', estado: 'listo', uso });
   } catch {
     /* si el precalentado no se acepta, cada llamado escribe su caché: solo cuesta más */
   }
@@ -579,31 +585,6 @@ async function rondaParalela(ctx: Ctx, fase: string, instr: string, effort: 'low
 
 // ─── Propuestas (estructuradas) ───────────────────────────────────────────
 
-const PropuestasSchema = z.object({
-  propuestas: z
-    .array(
-      z.object({
-        titulo: z.string().describe('Corto, en imperativo (máx. 10 palabras)'),
-        accion: z.string().describe('Qué se hace exactamente, quién y desde cuándo'),
-        porQue: z.string().describe('El argumento principal con el número clave'),
-        impactoSemanal: z.number().nullable().describe('Beneficio neto estimado en pesos por semana; null si no se puede estimar'),
-        calculo: z.string().describe('La cuenta corta que lo justifica, o qué falta para estimarlo'),
-        inversion: z.string().describe('Qué cuesta implementarla (plata, tiempo, esfuerzo); "nada" si nada'),
-        riesgo: z.string().describe('El riesgo principal y su tamaño'),
-        esExperimento: z.boolean(),
-        experimento: z
-          .object({ semanas: z.number(), comparacion: z.string(), exito: z.string() })
-          .nullable()
-          .describe('Solo si esExperimento'),
-        metrica: z.string().describe('El número del sistema que se mira para evaluarla'),
-        revisarEnSemanas: z.number().describe('Entre 1 y 8'),
-        area: z.string().describe('Carta, Precios, Marketing, Delivery, Costos, Clientes, Operación, Ventas…'),
-        apoyos: z.array(z.string()).describe('ids de asiento que la defendieron'),
-        objeciones: z.array(z.object({ asiento: z.string(), objecion: z.string() })),
-      })
-    )
-    .describe('Entre 2 y 4 propuestas, ordenadas por impacto ajustado por riesgo'),
-});
 
 async function redactarPropuestas(ctx: Ctx) {
   const id = await nuevaIntervencion(ctx, { asiento: 'presidente', fase: 'propuestas', orden: ordenBase(ctx) });
@@ -633,15 +614,6 @@ async function redactarPropuestas(ctx: Ctx) {
 
 // ─── Votación (estructurada, en paralelo) ─────────────────────────────────
 
-const VotosSchema = z.object({
-  votos: z.array(
-    z.object({
-      propuestaId: z.string(),
-      voto: z.enum(['a_favor', 'con_condiciones', 'en_contra']),
-      comentario: z.string().describe('Máx. 30 palabras'),
-    })
-  ),
-});
 
 async function votar(ctx: Ctx) {
   // Releer propuestas por si vienen de este mismo ciclo
@@ -678,19 +650,6 @@ async function votar(ctx: Ctx) {
 
 // ─── Evaluación de decisiones (sesión de revisión) ────────────────────────
 
-const EvaluacionSchema = z.object({
-  resumen: z.string(),
-  evaluaciones: z.array(
-    z.object({
-      decisionId: z.string(),
-      veredicto: z.enum(['funciono', 'no_funciono', 'no_concluyente', 'no_se_aplico']),
-      resultado: z.string(),
-      aprendizaje: z.string(),
-      siguientePaso: z.enum(['mantener', 'ajustar', 'revertir', 'medir_mas']),
-      siguientePasoDetalle: z.string(),
-    })
-  ),
-});
 
 const VEREDICTO_TXT: Record<string, string> = {
   funciono: '✅ Funcionó',
@@ -739,37 +698,60 @@ async function parsear<T extends z.ZodType>(
   effort: 'low' | 'medium' | 'high',
   modelo: string = MODELO_MESA
 ): Promise<{ parsed: z.infer<T>; uso: Uso }> {
+  const herramienta =
+    schema === (PropuestasSchema as z.ZodType)
+      ? 'registrar_propuestas'
+      : schema === (VotosSchema as z.ZodType)
+        ? 'registrar_votos'
+        : schema === (EvaluacionSchema as z.ZodType)
+          ? 'registrar_evaluacion'
+          : 'elegir_mesa';
   const uso: Uso = { input: 0, cacheEscritura: 0, cacheLectura: 0, output: 0, busquedas: 0, modelo };
-  const res = await ctx.anthropic.beta.messages.parse({
-    model: modelo,
-    max_tokens: 16000,
-    output_config: { effort, format: betaZodOutputFormat(schema) },
-    system: ctx.system,
-    tools: TOOLS_MESA,
-    tool_choice: { type: 'none' },
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: `TRANSCRIPCIÓN DE LA MESA HASTA AHORA:\n\n${ctx.transcripcion}`, cache_control: { type: 'ephemeral' } },
-          { type: 'text', text: instr },
-        ],
-      },
-    ],
-  });
-  sumarUso(uso, res.usage);
-  if (res.stop_reason === 'refusal') throw new Error('El modelo no pudo responder');
-  const parsed = res.parsed_output as z.infer<T> | null;
-  if (!parsed) throw new Error('No devolvió el formato esperado');
-  return { parsed, uso };
+  // Mismo prefijo que el resto de la mesa (herramientas + system + transcripción) → se lee de la caché.
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `TRANSCRIPCIÓN DE LA MESA HASTA AHORA:\n\n${ctx.transcripcion}`, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: `${instr}\n\nEntregá tu respuesta ÚNICAMENTE llamando a la herramienta ${herramienta}, sin texto aparte.` },
+      ],
+    },
+  ];
+  for (let intento = 0; intento < 2; intento++) {
+    const res = await ctx.anthropic.beta.messages.create({
+      model: modelo,
+      max_tokens: 16000,
+      output_config: { effort },
+      system: ctx.system,
+      tools: TOOLS_MESA,
+      tool_choice: { type: 'auto' },
+      messages,
+      betas: ['server-side-fallback-2026-06-01'],
+      fallbacks: [{ model: FALLBACK[modelo] ?? MODELO_MESA_FALLBACK }],
+    });
+    sumarUso(uso, res.usage);
+    if (res.stop_reason === 'refusal') throw new Error('El modelo no pudo responder');
+    const llamada = res.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use' && b.name === herramienta);
+    const ok = llamada ? schema.safeParse(llamada.input) : null;
+    if (ok?.success) return { parsed: ok.data, uso };
+    // Un reintento: se le devuelve el error para que corrija.
+    messages.push({ role: 'assistant', content: res.content });
+    const otras = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
+    const aviso = llamada
+      ? `El formato no es válido: ${ok?.error?.message?.slice(0, 600)}. Volvé a llamar a ${herramienta} corregido.`
+      : `No llamaste a ${herramienta}. Llamala ahora con tu respuesta.`;
+    messages.push({
+      role: 'user',
+      content: otras.length
+        ? otras.map((b): Anthropic.Beta.BetaToolResultBlockParam => ({ type: 'tool_result', tool_use_id: b.id, content: aviso, is_error: true }))
+        : [{ type: 'text', text: aviso }],
+    });
+  }
+  throw new Error(`No devolvió ${herramienta} con el formato esperado`);
 }
 
 // ─── La presidenta elige quiénes se sientan ───────────────────────────────
 
-const EleccionSchema = z.object({
-  asientos: z.array(z.string()).describe('Entre 2 y 3 ids de asiento ADEMÁS de los fijos, los más relevantes para el tema'),
-  motivo: z.string().describe('Una frase: por qué esta mesa para este tema'),
-});
 
 async function elegirAsientos(ctx: Ctx) {
   const candidatos = ctx.s.asientos.filter((a) => !ASIENTOS_FIJOS.includes(a as AsientoId));

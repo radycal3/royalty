@@ -224,7 +224,7 @@ export async function obtenerSesionMesa(id: string): Promise<SesionVista | { err
     createdAt: s.created_at,
     updatedAt: s.updated_at,
     costoUsd: sumarUsos(filas.map((f) => f.uso)),
-    intervenciones: filas.map((f) => ({
+    intervenciones: filas.filter((f) => f.fase !== 'sistema').map((f) => ({
       id: f.id,
       orden: f.orden,
       paso: f.paso,
