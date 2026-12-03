@@ -343,9 +343,15 @@ function SesionEnVivo({ id, onVolver }: { id: string; onVolver: () => void; onAb
   const [seguirAbajo, setSeguirAbajo] = useState(true);
 
   const cargar = useCallback(async () => {
-    const r = await obtenerSesionMesa(id);
-    if ('error' in r) setError(r.error);
-    else setS(r);
+    try {
+      const r = await obtenerSesionMesa(id);
+      if (!r) return setError('No llegó la respuesta del servidor. Recargá la página.');
+      if ('error' in r) setError(r.error);
+      else setS(r);
+    } catch (e) {
+      console.error('mesa cargar', e);
+      setError(e instanceof Error ? e.message : 'No se pudo cargar la sesión');
+    }
   }, [id]);
 
   // Polling mientras la mesa está reunida
