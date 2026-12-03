@@ -60,12 +60,17 @@ async function reunir(origen: string, userId: string | null) {
         )
         .join('\n');
   }
+  const { data: cfgs } = await admin.from('configuracion').select('clave, valor').in('clave', ['mesa_tope_usd', 'mesa_modelo_especialistas']);
+  const m = new Map((cfgs || []).map((c: any) => [c.clave, c.valor]));
   const { id, token } = await crearSesion(admin, {
     tipo: 'semanal',
     tema,
     asientos: ASIENTOS_DEFECTO,
     userId,
     decisionesRevisadas: revisar.map((d) => d.id),
+    modeloEspecialistas: m.get('mesa_modelo_especialistas') || undefined,
+    eleccionAuto: true,
+    topeUsd: parseFloat(m.get('mesa_tope_usd') ?? '2') || 2,
   });
   if (revisar.length) {
     await admin

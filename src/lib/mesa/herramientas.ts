@@ -31,6 +31,16 @@ const NUEVAS: Anthropic.Beta.BetaTool[] = [
     },
   },
   {
+    name: 'receta_producto',
+    description:
+      'Receta completa de UNO o varios productos (nombre parcial): cada ingrediente con su cantidad, unidad y costo vigente hoy, el costo total de la receta, el precio de carta y el margen. Usala para costear un producto, ver qué ingrediente pesa más o diseñar uno nuevo con insumos que ya se compran.',
+    input_schema: {
+      type: 'object',
+      properties: { productos: { type: 'array', items: { type: 'string' }, description: 'Nombres (o partes) de los productos, máx. 6' } },
+      required: ['productos'],
+    },
+  },
+  {
     name: 'historial_precios',
     description:
       'Historial de precios de UN producto (nombre parcial): cada cambio de precio con su fecha y, para cada cambio, las unidades promedio por semana en las 3 semanas antes y las 3 después. Sirve para estimar cómo reaccionó la demanda a subas anteriores (elasticidad real de Royalty). Ojo: otras cosas pudieron cambiar en esas semanas.',
@@ -59,6 +69,8 @@ export async function ejecutarHerramientaMesa(admin: SupabaseClient, name: strin
       return nochesCadetes(admin, clamp(input?.semanas, 6, 1, 16));
     case 'historial_precios':
       return historialPrecios(admin, String(input?.producto || ''));
+    case 'receta_producto':
+      return recetaProducto(admin, Array.isArray(input?.productos) ? input.productos.map(String).slice(0, 6) : [String(input?.productos || '')]);
     case 'recordar':
       return { error: 'En la mesa no se anota en memoria durante el debate: lo hace la presidenta al cerrar.' };
     default:
@@ -277,4 +289,36 @@ async function historialPrecios(admin: SupabaseClient, nombre: string) {
     cambios: conVentas,
     nota: 'Antes = 3 semanas previas al cambio; después = 3 semanas desde el cambio. Si el cambio es reciente, "después" puede incluir días sin datos todavía.',
   };
+}
+
+// ─── receta_producto ───────────────────────────────────────────────────────
+
+async function recetaProducto(admin: SupabaseClient, nombres: string[]) {
+  const base = await cargarCatalogoBase(admin, hoyArgentina());
+  const out = [];
+  for (const n of nombres.map((x) => x.trim()).filter(Boolean)) {
+    const q = n.toLowerCase();
+    const prod = base.productos.find((p) => p.nombre.toLowerCase() === q) || base.productos.find((p) => p.activo && p.nombre.toLowerCase().includes(q)) || base.productos.find((p) => p.nombre.toLowerCase().includes(q));
+    if (!prod) {
+      out.push({ buscado: n, error: 'No encontré ese producto' });
+      continue;
+    }
+    const receta = (base.recetas.get(prod.id) || []).map((r) => {
+      const ing = base.ingredientes.get(r.ingredienteId);
+      const costo = ing && ing.costo != null && ing.factor > 0 ? (ing.costo / ing.factor) * r.cantidad : null;
+      return { ingrediente: ing?.nombre ?? '?', cantidad: r.cantidad, unidad: ing?.unidadReceta ?? '', costo: costo != null ? r0(costo) : null };
+    });
+    const costo = costoReceta(base, prod.id);
+    const precio = base.precios.get(prod.id)?.precio ?? null;
+    out.push({
+      producto: prod.nombre,
+      activo: prod.activo,
+      precio,
+      costoReceta: costo != null ? r0(costo) : null,
+      margenUnitario: costo != null && precio != null ? r0(precio - costo) : null,
+      margenPct: costo != null && precio ? r1(((precio - costo) / precio) * 100) : null,
+      receta: receta.sort((a, b) => (b.costo ?? 0) - (a.costo ?? 0)),
+    });
+  }
+  return { fechaCostos: hoyArgentina(), productos: out };
 }

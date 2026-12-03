@@ -33,6 +33,7 @@ import {
   descartarPropuesta,
   obtenerSeguimientoMesa,
   guardarAutoSemanal,
+  guardarTopeMesa,
   type SesionVista,
   type SesionResumen,
   type DecisionMesa,
@@ -68,13 +69,22 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
   const [tema, setTema] = useState('');
   const [fuera, setFuera] = useState<Set<string>>(new Set());
   const [convocando, setConvocando] = useState(false);
+  const [eleccionAuto, setEleccionAuto] = useState(true);
+  const [modelo, setModelo] = useState<'opus' | 'sonnet'>('opus');
+  const [topeTxt, setTopeTxt] = useState('');
   const [sesiones, setSesiones] = useState<SesionResumen[] | null>(null);
   const [seg, setSeg] = useState<Awaited<ReturnType<typeof obtenerSeguimientoMesa>> | null>(null);
   const [revisando, setRevisando] = useState(false);
 
   useEffect(() => {
     listarSesionesMesa().then(setSesiones).catch(() => setSesiones([]));
-    obtenerSeguimientoMesa().then(setSeg).catch(() => {});
+    obtenerSeguimientoMesa()
+      .then((r) => {
+        setSeg(r);
+        setModelo(r.modelo);
+        setTopeTxt(String(r.topeUsd));
+      })
+      .catch(() => {});
   }, []);
 
   const asientos = ASIENTOS_DEFECTO.filter((a) => !fuera.has(a));
@@ -82,7 +92,7 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
 
   async function convocar() {
     setConvocando(true);
-    const r = await convocarMesa({ tema, asientos });
+    const r = await convocarMesa({ tema, asientos, eleccionAuto, modelo });
     setConvocando(false);
     if ('error' in r) return show(r.error, 'error');
     onAbrir(r.id);
@@ -100,6 +110,11 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
     const t = (sesiones || []).filter((s) => s.estado === 'terminada' && s.costoUsd > 0);
     return t.length ? t.reduce((a, s) => a + s.costoUsd, 0) / t.length : null;
   }, [sesiones]);
+  // Estimación según quiénes se sientan y el modelo (medido en la prueba real)
+  const sentados = eleccionAuto ? Math.min(6, asientos.length) : asientos.length;
+  const porTurno = modelo === 'sonnet' ? 0.055 : 0.11;
+  const estimado = 0.45 + sentados * porTurno * 2.6;
+  const tope = seg?.topeUsd ?? 2;
 
   return (
     <div className="space-y-6">
@@ -158,17 +173,42 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
               </button>
             ))}
           </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <Opciones
+              titulo="Quién se sienta"
+              valor={eleccionAuto ? 'auto' : 'yo'}
+              onChange={(v) => setEleccionAuto(v === 'auto')}
+              opciones={[
+                { v: 'auto', label: 'La presidenta elige', sub: '5 o 6 según el tema · recomendado' },
+                { v: 'yo', label: 'Elijo yo', sub: `Los ${asientos.length} que dejaste en la mesa` },
+              ]}
+            />
+            <Opciones
+              titulo="Especialistas"
+              valor={modelo}
+              onChange={(v) => setModelo(v as 'opus' | 'sonnet')}
+              opciones={[
+                { v: 'opus', label: 'Opus', sub: 'Máxima calidad' },
+                { v: 'sonnet', label: 'Sonnet', sub: 'La mitad de precio' },
+              ]}
+            />
+          </div>
+          <p className="mt-2 text-[11px] leading-snug text-text-muted">
+            {eleccionAuto ? 'Valeria (finanzas), Andrés (datos) y Martín (abogado del diablo) van siempre; la presidenta suma 2 o 3 más según el tema. ' : ''}
+            La presidenta usa siempre Opus para armar las propuestas y el acta.
+          </p>
           <div className="mt-4 flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-            <p className="flex items-center gap-3 text-xs text-text-muted">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
               <span className="inline-flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" /> 4 a 8 minutos
+                <Clock className="h-3.5 w-3.5" /> 4 a 7 minutos
               </span>
               <span className="inline-flex items-center gap-1">
-                <CircleDollarSign className="h-3.5 w-3.5" /> {costoProm != null ? `~US$ ${costoProm.toFixed(2)} por sesión` : 'unos dólares por sesión'}
+                <CircleDollarSign className="h-3.5 w-3.5" /> ~US$ {estimado.toFixed(2)} · tope US$ {tope.toFixed(2)}
               </span>
               <span className="inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5" /> {asientos.length} + presidenta
+                <Users className="h-3.5 w-3.5" /> {eleccionAuto ? '5 o 6' : asientos.length} + presidenta
               </span>
+              {costoProm != null && <span>Promedio real: US$ {costoProm.toFixed(2)}</span>}
             </p>
             <Button variant="gold" size="lg" onClick={convocar} loading={convocando} disabled={tema.trim().length < 8 || asientos.length < 3}>
               <Sparkles className="h-4 w-4" /> Convocar a la mesa
@@ -248,6 +288,26 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
               <CalendarClock className="h-3.5 w-3.5" /> Reunión automática al cerrar cada semana
             </label>
           )}
+          {seg && (
+            <label className="flex items-center gap-2 text-xs text-text-secondary">
+              <CircleDollarSign className="h-3.5 w-3.5" /> Tope por sesión US$
+              <input
+                type="number"
+                min={0.5}
+                max={20}
+                step={0.5}
+                value={topeTxt}
+                onChange={(e) => setTopeTxt(e.target.value)}
+                onBlur={async () => {
+                  const r = await guardarTopeMesa(parseFloat(topeTxt));
+                  setTopeTxt(String(r.tope));
+                  setSeg({ ...seg, topeUsd: r.tope });
+                  show(`Tope por sesión: US$ ${r.tope.toFixed(2)}. Si se acerca, la mesa abrevia y cierra igual con propuestas y acta.`);
+                }}
+                className="w-16 rounded-lg border border-border bg-surface px-2 py-1 text-xs text-text-primary outline-none focus:border-gold"
+              />
+            </label>
+          )}
         </div>
         {sesiones === null ? (
           <div className="h-20 animate-pulse rounded-2xl bg-surface-sunken" />
@@ -284,6 +344,37 @@ function InicioMesa({ onAbrir }: { onAbrir: (id: string) => void }) {
         )}
       </section>
       <Toast />
+    </div>
+  );
+}
+
+function Opciones({
+  titulo,
+  valor,
+  onChange,
+  opciones,
+}: {
+  titulo: string;
+  valor: string;
+  onChange: (v: string) => void;
+  opciones: { v: string; label: string; sub: string }[];
+}) {
+  return (
+    <div>
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">{titulo}</p>
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-surface-sunken p-1">
+        {opciones.map((o) => (
+          <button
+            key={o.v}
+            type="button"
+            onClick={() => onChange(o.v)}
+            className={`rounded-xl px-3 py-2 text-left transition ${valor === o.v ? 'bg-surface shadow-[0_1px_3px_rgb(21_18_14/0.12)]' : 'hover:bg-surface/60'}`}
+          >
+            <span className={`block text-sm font-semibold ${valor === o.v ? 'text-text-primary' : 'text-text-secondary'}`}>{o.label}</span>
+            <span className="block text-[11px] leading-tight text-text-muted">{o.sub}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -523,9 +614,10 @@ function SesionEnVivo({ id, onVolver }: { id: string; onVolver: () => void; onAb
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" /> {minutos} min
           </span>
-          <span className="inline-flex items-center gap-1">
-            <CircleDollarSign className="h-3.5 w-3.5" /> US$ {s.costoUsd.toFixed(2)}
+          <span className={`inline-flex items-center gap-1 ${s.costoUsd > s.topeUsd ? 'text-warning' : ''}`}>
+            <CircleDollarSign className="h-3.5 w-3.5" /> US$ {s.costoUsd.toFixed(2)} de {s.topeUsd.toFixed(2)}
           </span>
+          <span>Especialistas: {s.modeloEspecialistas.includes('sonnet') ? 'Sonnet' : 'Opus'}</span>
           {enCurso && pasoActual && <span className="font-medium text-text-secondary">Ahora: {FASES[tipoActual!]?.titulo ?? tipoActual}</span>}
           {s.estado === 'terminada' && <span className="font-medium text-positive">Reunión terminada</span>}
           {s.estado === 'cancelada' && <span className="font-medium text-text-secondary">Reunión cortada</span>}
@@ -605,7 +697,13 @@ function SesionEnVivo({ id, onVolver }: { id: string; onVolver: () => void; onAb
                 <span className="h-px flex-1 bg-gradient-to-l from-transparent to-border" />
               </header>
             )}
-            {g.fase === 'propuestas' ? (
+            {g.fase === 'nota' ? (
+              resto.map((i) => (
+                <p key={i.id} className="mx-auto max-w-2xl rounded-full bg-gold-bg/70 px-4 py-2 text-center text-xs font-medium text-brand">
+                  {i.contenido}
+                </p>
+              ))
+            ) : g.fase === 'propuestas' ? (
               resto.map((i) =>
                 i.datos?.propuestas ? (
                   <div key={i.id} className="space-y-3">

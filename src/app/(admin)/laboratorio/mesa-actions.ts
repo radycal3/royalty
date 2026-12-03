@@ -6,7 +6,8 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { agregarNota, hoyArgentina } from '@/lib/laboratorio/conocimiento';
 import { ASIENTOS_DEFECTO, ASIENTOS_POR_ID, ASIENTOS_REVISION, type AsientoId } from '@/lib/mesa/asientos';
-import { costoUsd, crearSesion, dispararSiguiente, type Propuesta, type Uso } from '@/lib/mesa/motor';
+import { MODELO_ECONOMICO, costoUsd, crearSesion, dispararSiguiente, type Propuesta, type Uso } from '@/lib/mesa/motor';
+import { MODELO_MESA } from '@/lib/mesa/prompts';
 
 async function exigirAdmin(): Promise<string> {
   const supabase = await createClient();
@@ -58,6 +59,8 @@ export type SesionVista = {
   corriendo: boolean;
   latidoAt: string | null;
   errorPaso: string | null;
+  modeloEspecialistas: string;
+  topeUsd: number;
   propuestas: { version: number; items: PropuestaVista[] } | null;
   createdAt: string;
   updatedAt: string;
@@ -91,21 +94,31 @@ export type DecisionMesa = {
 };
 
 function sumarUsos(usos: (Uso | null)[]): number {
-  const t: Uso = { input: 0, cacheEscritura: 0, cacheLectura: 0, output: 0, busquedas: 0 };
-  for (const u of usos) {
-    if (!u) continue;
-    t.input += u.input || 0;
-    t.cacheEscritura += u.cacheEscritura || 0;
-    t.cacheLectura += u.cacheLectura || 0;
-    t.output += u.output || 0;
-    t.busquedas += u.busquedas || 0;
-  }
-  return Math.round(costoUsd(t) * 100) / 100;
+  // Cada intervención con el precio de SU modelo (Opus o Sonnet)
+  const t = usos.reduce((a, u) => a + (u ? costoUsd(u) : 0), 0);
+  return Math.round(t * 100) / 100;
+}
+
+async function configMesa(admin: ReturnType<typeof createAdminClient>): Promise<{ tope: number; modelo: string }> {
+  const { data } = await admin.from('configuracion').select('clave, valor').in('clave', ['mesa_tope_usd', 'mesa_modelo_especialistas']);
+  const m = new Map((data || []).map((c: any) => [c.clave, c.valor]));
+  const tope = parseFloat(m.get('mesa_tope_usd') ?? '2');
+  return { tope: Number.isFinite(tope) ? tope : 2, modelo: m.get('mesa_modelo_especialistas') === MODELO_ECONOMICO ? MODELO_ECONOMICO : MODELO_MESA };
+}
+
+async function guardarClave(admin: ReturnType<typeof createAdminClient>, clave: string, valor: string, descripcion: string) {
+  const { data } = await admin.from('configuracion').update({ valor }).eq('clave', clave).select('id');
+  if (!data?.length) await admin.from('configuracion').insert({ clave, valor, descripcion });
 }
 
 // ─── Convocar ─────────────────────────────────────────────────────────────
 
-export async function convocarMesa(input: { tema: string; asientos?: string[] }): Promise<{ id: string } | { error: string }> {
+export async function convocarMesa(input: {
+  tema: string;
+  asientos?: string[];
+  eleccionAuto?: boolean;
+  modelo?: 'opus' | 'sonnet';
+}): Promise<{ id: string } | { error: string }> {
   const userId = await exigirAdmin();
   if (!process.env.ANTHROPIC_API_KEY) return { error: 'Falta configurar ANTHROPIC_API_KEY.' };
   const tema = (input.tema || '').trim();
@@ -114,7 +127,19 @@ export async function convocarMesa(input: { tema: string; asientos?: string[] })
   if (asientos.length < 3) return { error: 'Elegí al menos 3 integrantes.' };
   try {
     const admin = createAdminClient();
-    const { id, token } = await crearSesion(admin, { tipo: 'decision', tema, asientos, userId });
+    const cfg = await configMesa(admin);
+    const modelo = input.modelo === 'sonnet' ? MODELO_ECONOMICO : MODELO_MESA;
+    // Se recuerda la elección: la usa la reunión automática semanal.
+    if (modelo !== cfg.modelo) await guardarClave(admin, 'mesa_modelo_especialistas', modelo, 'Modelo de los especialistas de la mesa');
+    const { id, token } = await crearSesion(admin, {
+      tipo: 'decision',
+      tema,
+      asientos,
+      userId,
+      modeloEspecialistas: modelo,
+      eleccionAuto: input.eleccionAuto ?? true,
+      topeUsd: cfg.tope,
+    });
     arrancar(await origenActual(), id, token);
     return { id };
   } catch (e) {
@@ -138,12 +163,16 @@ export async function convocarRevision(ids?: string[]): Promise<{ id: string } |
       )
       .join('\n');
   try {
+    const cfg = await configMesa(admin);
     const { id, token } = await crearSesion(admin, {
       tipo: 'revision',
       tema,
       asientos: ASIENTOS_REVISION,
       userId,
       decisionesRevisadas: elegidas.map((d) => d.id),
+      modeloEspecialistas: cfg.modelo,
+      eleccionAuto: true,
+      topeUsd: cfg.tope,
     });
     arrancar(await origenActual(), id, token);
     return { id };
@@ -160,7 +189,7 @@ export async function obtenerSesionMesa(id: string): Promise<SesionVista | { err
   const [{ data: s }, { data: interv }, { data: decs }] = await Promise.all([
     admin
       .from('mesa_sesiones')
-      .select('id, tipo, tema, titulo, asientos, estado, plan, paso_idx, corriendo, latido_at, error, propuestas, created_at, updated_at, visto')
+      .select('id, tipo, tema, titulo, asientos, estado, plan, paso_idx, corriendo, latido_at, error, propuestas, created_at, updated_at, visto, modelo_especialistas, tope_usd')
       .eq('id', id)
       .maybeSingle(),
     admin.from('mesa_intervenciones').select('*').eq('sesion_id', id).order('orden', { ascending: true }).order('created_at', { ascending: true }),
@@ -181,6 +210,8 @@ export async function obtenerSesionMesa(id: string): Promise<SesionVista | { err
     corriendo: s.corriendo,
     latidoAt: s.latido_at,
     errorPaso: s.error,
+    modeloEspecialistas: s.modelo_especialistas,
+    topeUsd: Number(s.tope_usd),
     propuestas: s.propuestas
       ? {
           version: s.propuestas.version,
@@ -422,7 +453,14 @@ function mapDecision(d: any): DecisionMesa {
   };
 }
 
-export async function obtenerSeguimientoMesa(): Promise<{ paraRevisar: DecisionMesa[]; enCurso: DecisionMesa[]; evaluadas: DecisionMesa[]; autoSemanal: boolean }> {
+export async function obtenerSeguimientoMesa(): Promise<{
+  paraRevisar: DecisionMesa[];
+  enCurso: DecisionMesa[];
+  evaluadas: DecisionMesa[];
+  autoSemanal: boolean;
+  topeUsd: number;
+  modelo: 'opus' | 'sonnet';
+}> {
   await exigirAdmin();
   const admin = createAdminClient();
   const [{ data }, { data: cfg }] = await Promise.all([
@@ -436,12 +474,22 @@ export async function obtenerSeguimientoMesa(): Promise<{ paraRevisar: DecisionM
   ]);
   const todas = (data || []).map(mapDecision);
   const hoy = hoyArgentina();
+  const mc = await configMesa(admin);
   return {
+    topeUsd: mc.tope,
+    modelo: mc.modelo === MODELO_ECONOMICO ? 'sonnet' : 'opus',
     paraRevisar: todas.filter((d) => d.estado === 'decidida' && d.fechaRevision != null && d.fechaRevision <= hoy),
     enCurso: todas.filter((d) => d.estado === 'decidida' && (d.fechaRevision == null || d.fechaRevision > hoy)),
     evaluadas: todas.filter((d) => d.estado === 'evaluada'),
     autoSemanal: cfg?.valor !== 'false',
   };
+}
+
+export async function guardarTopeMesa(usd: number) {
+  await exigirAdmin();
+  const n = Math.round(Math.min(20, Math.max(0.5, Number(usd) || 2)) * 100) / 100;
+  await guardarClave(createAdminClient(), 'mesa_tope_usd', String(n), 'Tope de gasto en dólares por sesión de la mesa de socios');
+  return { ok: true, tope: n };
 }
 
 export async function guardarAutoSemanal(activo: boolean) {
