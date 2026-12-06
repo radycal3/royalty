@@ -2766,6 +2766,15 @@ export default function DashboardPage() {
                 negativo
                 indent
               />
+              {kpis.actual.costoUber > 0 && (
+                <FilaCascada
+                  label="Envíos en Uber"
+                  valor={kpis.actual.costoUber}
+                  pct={kpis.actual.ventas > 0 ? (kpis.actual.costoUber / kpis.actual.ventas) * 100 : 0}
+                  negativo
+                  indent
+                />
+              )}
               {kpis.actual.costoRoyalsCadetes > 0 && (
                 <FilaCascada
                   label={`Royals cadetes (${kpis.actual.royalsCadetes})`}

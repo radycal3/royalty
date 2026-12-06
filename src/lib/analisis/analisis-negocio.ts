@@ -184,7 +184,17 @@ async function analizarPeriodo(
   let pagosCadetes = 0, costoBaseCadeteria = 0;
   for (const j of jornadasData || []) { pagosCadetes += j.pago_cadete || 0; costoBaseCadeteria += j.costo_empresa_cadete_usado || 0; }
 
-  const resultadoDelivery = envios - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes;
+  // Envíos en Uber (tienda propia): costo de delivery que no pasa por la caja
+  const { data: uberData } = await admin
+    .from('tienda_pedidos')
+    .select('uber_costo')
+    .eq('uber', true)
+    .eq('estado', 'entregado')
+    .eq('es_prueba', false)
+    .gte('fecha_operativa', desde)
+    .lte('fecha_operativa', hasta);
+  const costoUber = (uberData || []).reduce((a: number, u: any) => a + (Number(u.uber_costo) || 0), 0);
+  const resultadoDelivery = envios - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes - costoUber;
   const beneficioBruto = ventas - costoIng;
   const gastosTotal = gastosVariables + gastosFijos;
   const beneficioNeto = beneficioBruto - costoConsumoInterno - gastosTotal + resultadoDelivery;

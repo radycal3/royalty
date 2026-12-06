@@ -25,6 +25,7 @@ export type KpisPeriodo = {
   costoConsumoInterno: number;
   enviosCobrados: number;
   pagosCadetes: number;
+  costoUber: number;
   costoBaseCadeteria: number;
   costoRoyalsCadetes: number; // Royals simples que ganan los cadetes (costo congelado)
   royalsCadetes: number;      // unidades
@@ -253,8 +254,20 @@ export async function calcularKpis(
     costoBaseCadeteria += j.costo_empresa_cadete_usado || 0;
   }
 
+  // Envíos en Uber (tienda propia): su costo resta en delivery, no en la caja
+  const { data: uberData } = await supabase
+    .from('tienda_pedidos')
+    .select('uber_costo')
+    .eq('uber', true)
+    .eq('estado', 'entregado')
+    .eq('es_prueba', false)
+    .gte('fecha_operativa', desde)
+    .lte('fecha_operativa', hasta);
+  let costoUber = 0;
+  for (const u of uberData || []) costoUber += Number(u.uber_costo) || 0;
+
   const resultadoDelivery =
-    enviosCobrados - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes;
+    enviosCobrados - pagosCadetes - costoBaseCadeteria - costoRoyalsCadetes - costoUber;
 
   const beneficioBruto = ventas - costoIngredientes;
   const gastosTotal = gastosVariables + gastosFijos;
@@ -279,6 +292,7 @@ export async function calcularKpis(
     costoConsumoInterno,
     enviosCobrados,
     pagosCadetes,
+    costoUber,
     costoBaseCadeteria,
     costoRoyalsCadetes,
     royalsCadetes,

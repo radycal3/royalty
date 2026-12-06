@@ -377,7 +377,7 @@ export async function cambiarEstadoPedido(
 ): Promise<{ ok: true } | { ok: false; mensaje: string }> {
   const { data: p } = await admin
     .from('tienda_pedidos')
-    .select('id, estado, tipo_entrega, cadete_id, pedido_sistema_id, importacion_id, stock_descontado, fecha_operativa, es_prueba')
+    .select('id, estado, tipo_entrega, cadete_id, pedido_sistema_id, importacion_id, stock_descontado, fecha_operativa, es_prueba, uber')
     .eq('id', pedidoId)
     .single();
   if (!p) return { ok: false, mensaje: 'Pedido no encontrado' };
@@ -385,7 +385,7 @@ export async function cambiarEstadoPedido(
   if (actual === nuevo) return { ok: true };
   if (!TRANSICIONES[actual].includes(nuevo)) return { ok: false, mensaje: `No se puede pasar de "${actual}" a "${nuevo}"` };
   if (nuevo === 'en_camino' && p.tipo_entrega !== 'delivery') return { ok: false, mensaje: 'Un pedido para retirar no sale con cadete' };
-  if (nuevo === 'en_camino' && !(extra.cadeteId ?? p.cadete_id)) return { ok: false, mensaje: 'Asigná un cadete antes de despacharlo' };
+  if (nuevo === 'en_camino' && !(extra.cadeteId ?? p.cadete_id) && !p.uber) return { ok: false, mensaje: 'Asigná un cadete antes de despacharlo' };
   if (nuevo === 'cancelado' && !(extra.motivo || '').trim()) return { ok: false, mensaje: 'Indicá el motivo de la cancelación' };
 
   const ahora = new Date().toISOString();

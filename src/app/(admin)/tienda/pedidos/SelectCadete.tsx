@@ -13,6 +13,7 @@ import { crearCadeteRapido, linkCadete, type CadeteActivo } from './actions';
 import { estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
 
 const NUEVO = '__nuevo__';
+export const UBER = '__uber__';
 
 export function SelectCadete({
   cadetes,
@@ -21,6 +22,7 @@ export function SelectCadete({
   vacio,
   className,
   id,
+  onUber,
 }: {
   cadetes: CadeteActivo[];
   value: string;
@@ -29,6 +31,8 @@ export function SelectCadete({
   vacio: string;
   className?: string;
   id?: string;
+  /** si viene, aparece la opción "Uber" (sale sin cadete) */
+  onUber?: () => void;
 }) {
   // Recién creados que todavía no llegaron en la próxima actualización del tablero
   const [extra, setExtra] = useState<{ id: string; nombre: string }[]>([]);
@@ -42,7 +46,7 @@ export function SelectCadete({
         id={id}
         aria-label="Cadete"
         value={value}
-        onChange={(e) => (e.target.value === NUEVO ? setAbierto(true) : onChange(e.target.value))}
+        onChange={(e) => (e.target.value === NUEVO ? setAbierto(true) : e.target.value === UBER ? onUber?.() : onChange(e.target.value))}
         className={className}
       >
         <option value="">{vacio}</option>
@@ -57,6 +61,7 @@ export function SelectCadete({
             {c.nombre} · nuevo
           </option>
         ))}
+        {onUber && <option value={UBER}>Uber (sin cadete)</option>}
         <option value={NUEVO}>+ Nuevo cadete…</option>
       </select>
       {abierto &&

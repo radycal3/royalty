@@ -8,7 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/tienda/pedidos-core';
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
 import { MOTIVO_AUTO_CANCELADO, cancelarNuevosVencidos, limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
-import { calcularLinea, fechaOperativa, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
+import { calcularLinea, fechaOperativa, formatPesos, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
 import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros, turnoAbierto } from '@/lib/tienda/caja';
 import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
 import type { CategoriaTienda, EstadoPedido, ItemCarrito, MedioPago, OpcionCongelada } from '@/lib/tienda/tipos';
@@ -67,6 +67,8 @@ export type PedidoTablero = {
   notas_internas: string | null;
   cadete_id: string | null;
   cadete_nombre: string | null;
+  uber: boolean;               // salió en Uber (sin cadete)
+  uber_costo: number | null;
   orden_ruta: number | null;   // parada dentro del viaje del cadete
   ruta_lote: string | null;
   created_at: string;
@@ -289,7 +291,9 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       nota: p.nota,
       notas_internas: p.notas_internas,
       cadete_id: p.cadete_id,
-      cadete_nombre: p.cadete_id ? cadeteNombre.get(p.cadete_id) ?? 'Cadete' : null,
+      cadete_nombre: p.cadete_id ? cadeteNombre.get(p.cadete_id) ?? 'Cadete' : p.uber ? 'Uber' : null,
+      uber: !!p.uber,
+      uber_costo: numN(p.uber_costo),
       orden_ruta: p.orden_ruta ?? null,
       ruta_lote: p.ruta_lote ?? null,
       created_at: p.created_at,
@@ -426,7 +430,7 @@ export async function asignarCadete(id: string, cadeteId: string | null): Promis
   const cambiaDeViaje = anterior !== cadeteId;
   const { error } = await admin
     .from('tienda_pedidos')
-    .update({ cadete_id: cadeteId, ...(cambiaDeViaje ? { orden_ruta: null, ruta_lote: null } : {}), updated_at: new Date().toISOString() })
+    .update({ cadete_id: cadeteId, ...(cadeteId ? { uber: false, uber_costo: null } : {}), ...(cambiaDeViaje ? { orden_ruta: null, ruta_lote: null } : {}), updated_at: new Date().toISOString() })
     .eq('id', id);
   if (error) return { ok: false, mensaje: error.message };
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: id, estado: 'cadete', detalle: `Asignado: ${nombre}` });
@@ -434,6 +438,51 @@ export async function asignarCadete(id: string, cadeteId: string | null): Promis
   if (p.estado === 'en_camino' && cambiaDeViaje && cadeteId) {
     await armarViaje(admin, cadeteId, [id], { despachar: false }).catch(() => undefined);
     if (anterior) await reordenarPendientes(admin, anterior).catch(() => undefined);
+  }
+  return { ok: true };
+}
+
+// ─── Uber ───────────────────────────────────────────────────────────────────
+/**
+ * Marca que el pedido sale (o salió) en Uber: sin cadete, no suma viajes ni
+ * Royals a nadie. El costo no toca la caja; resta en el resultado del delivery
+ * del dashboard. Sirve también para corregir un pedido ya entregado que se
+ * despachó por error con un cadete: se le saca el viaje y se recalcula su noche.
+ */
+export async function marcarUber(id: string, costoRaw: number | null): Promise<Res> {
+  const usuarioId = await exigirAdmin();
+  const admin = createAdminClient();
+  const costo = costoRaw != null && Number.isFinite(costoRaw) && costoRaw > 0 ? Math.round(costoRaw) : null;
+  const { data: p } = await admin
+    .from('tienda_pedidos')
+    .select('id, estado, tipo_entrega, cadete_id, fecha_operativa, es_prueba')
+    .eq('id', id)
+    .single();
+  if (!p) return { ok: false, mensaje: 'Pedido no encontrado' };
+  if (p.tipo_entrega !== 'delivery') return { ok: false, mensaje: 'Solo los pedidos con delivery pueden ir en Uber' };
+  if (p.estado === 'cancelado') return { ok: false, mensaje: 'El pedido está cancelado' };
+  const anterior = p.cadete_id as string | null;
+  const { error } = await admin
+    .from('tienda_pedidos')
+    .update({ uber: true, uber_costo: costo, cadete_id: null, orden_ruta: null, ruta_lote: null, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) return { ok: false, mensaje: error.message };
+  await admin
+    .from('tienda_pedido_eventos')
+    .insert({ pedido_id: id, estado: 'cadete', detalle: `Uber · ${costo ? `costo ${formatPesos(costo)}` : 'costo sin cargar'}` });
+  // Listo para salir → sale en Uber
+  if (p.estado === 'preparando' || p.estado === 'listo') {
+    const r = await cambiarEstadoPedido(admin, id, 'en_camino', { detalle: 'panel · Uber' });
+    if (!r.ok) return r;
+  }
+  if (anterior) {
+    if (p.estado === 'en_camino') await reordenarPendientes(admin, anterior).catch(() => undefined);
+    if (p.estado === 'entregado' && !p.es_prueba) {
+      const { sincronizarJornadaTienda } = await import('@/lib/cadetes/jornadas');
+      const r = await sincronizarJornadaTienda(admin, anterior, p.fecha_operativa, usuarioId);
+      if (r.estado === 'manual') return { ok: false, mensaje: 'Quedó en Uber, pero la noche del cadete se cargó a mano: corregí sus viajes en Cadetes.' };
+      if (r.estado === 'semana_cerrada') return { ok: false, mensaje: 'Quedó en Uber, pero la semana ya está cerrada: los viajes del cadete no se recalcularon.' };
+    }
   }
   return { ok: true };
 }

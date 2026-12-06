@@ -61,7 +61,7 @@ export async function armarViaje(
   for (let i = 0; i < ordenados.length; i++) {
     await admin
       .from('tienda_pedidos')
-      .update({ cadete_id: cadeteId, ruta_lote: lote, orden_ruta: i + 1, updated_at: new Date().toISOString() })
+      .update({ cadete_id: cadeteId, uber: false, uber_costo: null, ruta_lote: lote, orden_ruta: i + 1, updated_at: new Date().toISOString() })
       .eq('id', ordenados[i]);
   }
 

@@ -41,6 +41,7 @@ import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { ESTADOS_LABEL, type EstadoPedido } from '@/lib/tienda/tipos';
 import {
   asignarCadete,
+  marcarUber,
   cambiarEstado,
   despacharViaje,
   duplicarPedido,
@@ -64,7 +65,7 @@ import { BarraFiltros, FILTROS_VACIOS, filtrarPedidos, type Filtros } from './Fi
 import { AutoImpresionConfig, leerAutoImpresion, prepararImpresion } from './AutoImpresion';
 import { BotonImpresora, imprimirPedido } from './Impresora';
 import { ModalArmarViaje, ModalAvisarClientes, estadoCadeteTexto, ordenarCadetes } from './ArmarViaje';
-import { ModalLinkCadete, SelectCadete } from './SelectCadete';
+import { ModalLinkCadete, SelectCadete, UBER } from './SelectCadete';
 import MapaViajes, { colorDe, useRutasViajes, type ViajeMapa } from './MapaViajes';
 import { conectada as impresoraConectada } from '@/lib/impresion/impresora';
 import { minutos } from '@/lib/tienda/rutas';
@@ -209,6 +210,7 @@ export default function CentroPedidosPage() {
   const [ahora, setAhora] = useState(() => Date.now());
   const [abierto, setAbierto] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState<PedidoTablero | null>(null);
+  const [uberDe, setUberDe] = useState<PedidoTablero | null>(null);
   const [verMapa, setVerMapa] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [sonidoOn, setSonidoOn] = useState(true);
@@ -445,11 +447,15 @@ export default function CentroPedidosPage() {
   function avanzar(p: PedidoTablero, cadeteId?: string) {
     const sig = siguiente(p);
     if (!sig) return;
-    if (sig.estado === 'en_camino' && !(cadeteId || p.cadete_id)) {
+    if (sig.estado === 'en_camino' && !(cadeteId || p.cadete_id) && !p.uber) {
       showToast('Elegí un cadete para despacharlo', 'error');
       return;
     }
     setSinVer((s) => s.filter((x) => x !== p.id));
+    if (sig.estado === 'en_camino' && p.uber && !cadeteId) {
+      moverConImpresion(p, 'en_camino', {});
+      return;
+    }
     if (sig.estado === 'en_camino') {
       despachar(cadeteId || p.cadete_id!, [p.id]);
       return;
@@ -484,7 +490,8 @@ export default function CentroPedidosPage() {
     let actual = p;
     for (const e of pasos) {
       if (e === 'en_camino') {
-        if (actual.cadete_id) await despachar(actual.cadete_id, [actual.id]);
+        if (actual.uber) await moverConImpresion(actual, 'en_camino', {});
+        else if (actual.cadete_id) await despachar(actual.cadete_id, [actual.id]);
         else {
           // Sin cadete: se abre "Armar viaje" con este pedido elegido
           setPreArmar([actual.id]);
@@ -978,6 +985,7 @@ export default function CentroPedidosPage() {
           const ok = await ejecutar(detalle.id, () => asignarCadete(detalle.id, cad), cad ? 'Cadete asignado' : 'Cadete quitado');
           if (ok && cad) setLinkDe(cad);
         }}
+        onUber={() => detalle && setUberDe(detalle)}
         onPagado={(v) => detalle && ejecutar(detalle.id, () => marcarPagado(detalle.id, v), v ? 'Marcado como pagado' : 'Marcado como no pagado')}
         onNota={(t) => detalle && ejecutar(detalle.id, () => guardarNotaInterna(detalle.id, t), 'Nota guardada')}
         onReintentar={() => detalle && ejecutar(detalle.id, () => reintentarVolcado(detalle.id), 'Pedido pasado al sistema')}
@@ -1069,6 +1077,17 @@ export default function CentroPedidosPage() {
           </button>
         </div>
       )}
+
+      <ModalUber
+        p={uberDe}
+        onClose={() => setUberDe(null)}
+        onConfirmar={async (costo) => {
+          const p = uberDe;
+          if (!p) return;
+          setUberDe(null);
+          await ejecutar(p.id, () => marcarUber(p.id, costo), p.estado === 'entregado' ? `Pedido #${p.numero}: figura en Uber` : `Pedido #${p.numero} en Uber`);
+        }}
+      />
 
       <ModalCancelar
         p={cancelando}
@@ -1387,14 +1406,14 @@ function ColumnaEnCamino({
 }) {
   const grupos = new Map<string, PedidoTablero[]>();
   for (const p of lista) {
-    const k = p.cadete_id ?? 'sin';
+    const k = p.cadete_id ?? (p.uber ? 'uber' : 'sin');
     grupos.set(k, [...(grupos.get(k) || []), p]);
   }
   return (
     <>
       {Array.from(grupos.entries()).map(([cad, ps]) => {
         const orden = [...ps].sort((a, b) => (a.orden_ruta ?? 999) - (b.orden_ruta ?? 999));
-        const r = cad !== 'sin' ? rutas[cad] : undefined;
+        const r = cad !== 'sin' && cad !== 'uber' ? rutas[cad] : undefined;
         const nombre = ps[0].cadete_nombre ?? 'Sin cadete';
         const ef = efectivoDelViaje(ps);
         return (
@@ -1451,6 +1470,7 @@ function DetallePedido({
   onAvanzar,
   onEstado,
   onCadete,
+  onUber,
   onPagado,
   onNota,
   onReintentar,
@@ -1473,6 +1493,7 @@ function DetallePedido({
   onAvanzar: (cadeteId?: string) => void;
   onEstado: (e: EstadoPedido) => void;
   onCadete: (id: string | null) => void;
+  onUber: () => void;
   onPagado: (v: boolean) => void;
   onNota: (t: string) => void;
   onReintentar: () => void;
@@ -1559,13 +1580,13 @@ function DetallePedido({
             {d.estado === 'nuevo' && requiereConf && !d.confirmado_at && d.origen !== 'mostrador' && (
               <p className="mb-2 text-xs text-warning">Todavía no confirmó por WhatsApp. Podés aceptarlo igual.</p>
             )}
-            {sig.estado === 'en_camino' && !d.cadete_id && <p className="mb-2 text-xs text-warning">Asigná un cadete para despacharlo.</p>}
+            {sig.estado === 'en_camino' && !d.cadete_id && !d.uber && <p className="mb-2 text-xs text-warning">Asigná un cadete para despacharlo.</p>}
             <Button
               variant={d.estado === 'nuevo' ? 'gold' : 'primary'}
               className="w-full"
               size="lg"
               loading={ocupado}
-              disabled={sig.estado === 'en_camino' && !d.cadete_id}
+              disabled={sig.estado === 'en_camino' && !d.cadete_id && !d.uber}
               onClick={() => onAvanzar()}
             >
               {sig.label} <ChevronRight className="h-4 w-4" />
@@ -1679,8 +1700,9 @@ function DetallePedido({
                   <SelectCadete
                     id="cadete-detalle"
                     cadetes={cadetes}
-                    value={d.cadete_id ?? ''}
+                    value={d.uber ? UBER : d.cadete_id ?? ''}
                     onChange={(v) => onCadete(v || null)}
+                    onUber={onUber}
                     vacio="Sin asignar"
                     className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
                   />
@@ -1693,7 +1715,22 @@ function DetallePedido({
                   {etaMin != null ? ` · llega en ~${etaMin} min` : ''}
                 </p>
               )}
-              {cerrado && d.cadete_nombre && <p className="text-xs text-text-secondary">Llevó: {d.cadete_nombre}</p>}
+              {d.uber && (
+                <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-gold-bg/60 px-2.5 py-1.5 text-xs text-gold-dark">
+                  <span>
+                    En Uber · {d.uber_costo ? `costo ${formatPesos(d.uber_costo)}` : 'falta cargar el costo'}
+                  </span>
+                  <button onClick={onUber} className="font-semibold underline">
+                    {d.uber_costo ? 'Cambiar costo' : 'Cargar costo'}
+                  </button>
+                </p>
+              )}
+              {cerrado && d.cadete_nombre && !d.uber && <p className="text-xs text-text-secondary">Llevó: {d.cadete_nombre}</p>}
+              {d.estado === 'entregado' && !d.uber && (
+                <button onClick={onUber} className="text-xs font-semibold text-brand hover:underline">
+                  Fue en Uber (corregir)
+                </button>
+              )}
             </div>
           ) : (
             <p className="flex items-center gap-1.5 text-sm text-text-primary">
@@ -1920,6 +1957,47 @@ function DetallePedido({
 }
 
 // ─── Cancelar ────────────────────────────────────────────────────────────
+
+function ModalUber({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClose: () => void; onConfirmar: (costo: number | null) => void }) {
+  const [costo, setCosto] = useState('');
+  useEffect(() => setCosto(p?.uber_costo ? String(p.uber_costo) : ''), [p?.id, p?.uber_costo]);
+  const n = Number(costo.replace(/\D/g, '')) || 0;
+  return (
+    <Modal
+      open={!!p}
+      onClose={onClose}
+      title={p ? `Pedido #${p.numero} en Uber` : 'Uber'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Volver
+          </Button>
+          <Button variant="gold" onClick={() => onConfirmar(n > 0 ? n : null)}>
+            {p?.estado === 'preparando' || p?.estado === 'listo' ? 'Sale en Uber' : 'Guardar'}
+          </Button>
+        </>
+      }
+    >
+      <label className="block text-sm font-semibold text-text-primary" htmlFor="uber-costo">
+        ¿Cuánto costó el Uber?
+      </label>
+      <input
+        id="uber-costo"
+        autoFocus
+        inputMode="numeric"
+        value={costo}
+        onChange={(e) => setCosto(e.target.value)}
+        placeholder="Ej: 4500 (si todavía no sabés, dejalo vacío)"
+        className="mt-1.5 w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm focus:border-gold focus:outline-none"
+      />
+      <p className="mt-3 text-xs leading-relaxed text-text-muted">
+        No se asigna a ningún cadete: no suma viajes ni Royals.
+        {p?.cadete_nombre && !p.uber ? ` Se le saca el viaje a ${p.cadete_nombre}.` : ''} El costo no sale de la caja de la noche: solo resta en el
+        resultado del delivery del dashboard.
+      </p>
+    </Modal>
+  );
+}
 
 function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClose: () => void; onConfirmar: (motivo: string, devolver: boolean) => void }) {
   const [motivo, setMotivo] = useState('');
