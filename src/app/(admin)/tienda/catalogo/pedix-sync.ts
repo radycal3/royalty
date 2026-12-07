@@ -8,6 +8,7 @@
 import { randomUUID } from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sincronizarPreciosLista } from '@/lib/productos/precios';
 
 async function exigirAdmin() {
   const supabase = await createClient();
@@ -178,5 +179,6 @@ export async function aplicarNovedadesPedix(claves: string[], slug = 'royalty-bu
       aplicadas++;
     }
   }
+  await sincronizarPreciosLista(admin).catch(() => undefined); // precio de lista de Productos = precio de la tienda
   return { ok: true, aplicadas };
 }

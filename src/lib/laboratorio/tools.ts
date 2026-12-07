@@ -4,6 +4,7 @@
 // solo interpreta. Admin-only: se ejecutan con el client service_role.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cargarDesgloseHamburguesas } from '@/lib/productos/hamburguesas';
 import type Anthropic from '@anthropic-ai/sdk';
 import { buildRangoSemana, periodoDeJS } from '@/lib/dashboard/rangos';
 import { construirAnalisisCompleto } from '@/lib/analisis/analisis-negocio';
@@ -209,7 +210,7 @@ async function detalleDia(admin: SupabaseClient, fecha: string) {
   const act = await activas(admin);
   const { data: prods } = await admin.from('productos').select('id, nombre, categoria');
   const nombre = new Map((prods || []).map((p: any) => [p.id, p.nombre]));
-  const esHamb = new Set((prods || []).filter((p: any) => p.categoria === 'hamburguesa').map((p: any) => p.id));
+  const esHamb = (await cargarDesgloseHamburguesas(admin)).totalPorProducto; // promo = 2
   const { data: pedidos } = await admin
     .from('pedidos')
     .select('importacion_id, pedidos_lineas(producto_id, cantidad, precio_unitario_vendido)')
@@ -221,7 +222,7 @@ async function detalleDia(admin: SupabaseClient, fecha: string) {
     nPed++;
     for (const l of p.pedidos_lineas || []) {
       ventas += l.precio_unitario_vendido * l.cantidad;
-      if (esHamb.has(l.producto_id)) hamb += l.cantidad;
+      hamb += (esHamb.get(l.producto_id) || 0) * l.cantidad;
       const e = porProd.get(l.producto_id) || { u: 0, v: 0 };
       e.u += l.cantidad; e.v += l.precio_unitario_vendido * l.cantidad; porProd.set(l.producto_id, e);
     }

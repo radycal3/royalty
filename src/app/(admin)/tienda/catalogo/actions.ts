@@ -8,6 +8,7 @@
 import { randomUUID } from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sincronizarPreciosLista } from '@/lib/productos/precios';
 import type {
   CambiosMasivos,
   CatalogoAdmin,
@@ -285,6 +286,7 @@ export async function guardarProducto(input: ProductoInput): Promise<Resultado<s
     const { error } = x.id ? await admin.from('tienda_presentaciones').update(f).eq('id', x.id) : await admin.from('tienda_presentaciones').insert(f);
     if (error) return { ok: false, mensaje: error.message };
   }
+  await sincronizarPreciosLista(createAdminClient()).catch(() => undefined); // precio de lista de Productos = precio de la tienda
   return { ok: true, data: id };
 }
 
@@ -307,6 +309,7 @@ export async function cambiarFlagProducto(
   await exigirAdmin();
   if (!['activo', 'sin_stock', 'destacado'].includes(campo)) return { ok: false, mensaje: 'Campo inválido' };
   const { error } = await createAdminClient().from('tienda_productos').update({ [campo]: valor }).eq('id', id);
+  if (!error && campo === 'activo' && valor) await sincronizarPreciosLista(createAdminClient()).catch(() => undefined);
   return error ? { ok: false, mensaje: error.message } : { ok: true };
 }
 
@@ -344,6 +347,7 @@ export async function duplicarProducto(id: string): Promise<Resultado<string>> {
       pres.map(({ id: _i, created_at: _c, ...r }: any) => ({ ...r, producto_id: nuevo.id }))
     );
   }
+  await sincronizarPreciosLista(createAdminClient()).catch(() => undefined); // precio de lista de Productos = precio de la tienda
   return { ok: true, data: nuevo.id };
 }
 
@@ -419,6 +423,7 @@ export async function guardarOpcion(input: OpcionInput): Promise<Resultado<strin
       : await admin.from('tienda_opcion_items').insert(f);
     if (error) return { ok: false, mensaje: error.message };
   }
+  await sincronizarPreciosLista(createAdminClient()).catch(() => undefined); // precio de lista de Productos = precio de la tienda
   return { ok: true, data: id };
 }
 
@@ -628,5 +633,6 @@ export async function guardarCambiosMasivos(c: CambiosMasivos): Promise<Resultad
     const { data } = await admin.from('tienda_presentaciones').select('precio').eq('producto_id', pid);
     if (data?.length) await admin.from('tienda_productos').update({ precio: Math.min(...data.map((r: any) => num(r.precio))) }).eq('id', pid);
   }
+  await sincronizarPreciosLista(createAdminClient()).catch(() => undefined); // precio de lista de Productos = precio de la tienda
   return { ok: true, data: { aplicados } };
 }

@@ -6,6 +6,7 @@
 // de acá. Módulo sin 'use server' → testeable aislado y reutilizable.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cargarDesgloseHamburguesas } from '@/lib/productos/hamburguesas';
 import type {
   AnalisisCompleto,
   AnalisisPeriodo,
@@ -114,7 +115,7 @@ async function analizarPeriodo(
   admin: SupabaseClient,
   rango: RangoAnalisis,
   productosMap: Map<string, { nombre: string; categoria: string }>,
-  idsHamburguesa: Set<string>,
+  idsHamburguesa: Map<string, number>,
   primerPedido: Map<string, string>,
   activas: Set<string>,
   opts: OpcionesAnalisis = {}
@@ -152,10 +153,10 @@ async function analizarPeriodo(
       ventas += v; costoIng += c; ventaPedido += v;
       const info = productosMap.get(l.producto_id);
       const nombre = info?.nombre || 'Desconocido';
-      if (idsHamburguesa.has(l.producto_id)) hamburguesas += l.cantidad;
+      hamburguesas += (idsHamburguesa.get(l.producto_id) || 0) * l.cantidad;
       const e = porProducto.get(l.producto_id) || { unidades: 0, venta: 0, costo: 0 };
       e.unidades += l.cantidad; e.venta += v; e.costo += c; porProducto.set(l.producto_id, e);
-      if (dd) { dd.ventas += v; if (idsHamburguesa.has(l.producto_id)) dd.hamburguesas += l.cantidad; dd.prod.set(nombre, (dd.prod.get(nombre) || 0) + l.cantidad); }
+      if (dd) { dd.ventas += v; dd.hamburguesas += (idsHamburguesa.get(l.producto_id) || 0) * l.cantidad; dd.prod.set(nombre, (dd.prod.get(nombre) || 0) + l.cantidad); }
       const gp = g.prod.get(nombre) || { u: 0, v: 0 };
       gp.u += l.cantidad; gp.v += v; g.prod.set(nombre, gp);
     }
@@ -601,14 +602,15 @@ export async function construirAnalisisCompleto(
   opts: OpcionesAnalisis = {}
 ): Promise<AnalisisCompleto> {
   const activas = await activasSet(admin);
-  const [{ data: prodRows }, { data: hamRows }, pedidosLivianos] = await Promise.all([
+  const [{ data: prodRows }, desgloseHam, pedidosLivianos] = await Promise.all([
     admin.from('productos').select('id, nombre, categoria'),
-    admin.from('productos').select('id').eq('categoria', 'hamburguesa'),
+    cargarDesgloseHamburguesas(admin),
     cargarPedidosLivianos(admin, activas),
   ]);
   const primerPedido = primerPedidoDe(pedidosLivianos);
   const productosMap = new Map<string, { nombre: string; categoria: string }>((prodRows || []).map((p: any) => [p.id, { nombre: p.nombre, categoria: p.categoria }]));
-  const idsHamburguesa = new Set<string>((hamRows || []).map((p: any) => p.id));
+  // Hamburguesas por unidad (una promo cuenta como las 2 que trae)
+  const idsHamburguesa = desgloseHam.totalPorProducto;
 
   const periodoA = await analizarPeriodo(admin, scope.a, productosMap, idsHamburguesa, primerPedido, activas, opts);
 

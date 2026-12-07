@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rangoAnterior, type Rango } from '@/lib/dashboard/rangos';
 import { asegurarConsumoEquipo } from '@/lib/consumo/equipo';
+import { cargarDesgloseHamburguesas, PROMO_SIN_DESGLOSE } from '@/lib/productos/hamburguesas';
 
 // ─── Types de datos (no de rango — esos viven en lib/dashboard/rangos.ts) ──
 
@@ -134,17 +135,9 @@ export async function calcularKpis(
     }
   }
 
-  // Productos categoría 'hamburguesa' — para distinguir "hamburguesas
-  // vendidas" de "unidades de cualquier producto" (bebidas, papas, etc.
-  // quedan afuera).
-  const { data: productosHamburguesa } = await supabase
-    .from('productos')
-    .select('id')
-    .eq('categoria', 'hamburguesa');
-
-  const idsHamburguesa = new Set(
-    (productosHamburguesa || []).map((p: any) => p.id)
-  );
+  // Hamburguesas por unidad de cada producto: una promo cuenta como las
+  // hamburguesas que trae (2), no como 1. Bebidas, papas y extras: 0.
+  const { totalPorProducto: hamburguesasPorUnidad } = await cargarDesgloseHamburguesas(supabase);
 
   let pedidos = 0;
   let ventas = 0;
@@ -171,9 +164,7 @@ export async function calcularKpis(
       ventas += venta;
       ventasPedido += venta;
       costoIngredientes += l.costo_unitario_calculado * l.cantidad;
-      if (idsHamburguesa.has(l.producto_id)) {
-        hamburguesasVendidas += l.cantidad;
-      }
+      hamburguesasVendidas += (hamburguesasPorUnidad.get(l.producto_id) || 0) * l.cantidad;
     }
     if (esRepetidor) ventasRepetidores += ventasPedido;
   }
@@ -429,6 +420,38 @@ export async function obtenerRankingProductos(
       participacion: ventaTotal > 0 ? (d.venta / ventaTotal) * 100 : 0,
     }))
     .sort((a, b) => b.venta - a.venta);
+}
+
+export type HamburguesasDesglose = {
+  total: number;
+  porTipo: { nombre: string; unidades: number; sinDesglose?: boolean }[];
+};
+
+/** Hamburguesas vendidas en el rango, con las promos abiertas por tipo (ej. 2 King). */
+export async function obtenerHamburguesasDesglose(desde: string, hasta: string): Promise<HamburguesasDesglose> {
+  const supabase = await createClient();
+  const { data: user } = await supabase.auth.getUser();
+  if (!user.user) throw new Error('No autenticado');
+
+  const [{ data: pedidos }, { data: importaciones }, desglose] = await Promise.all([
+    supabase.from('pedidos').select('importacion_id, pedidos_lineas(producto_id, cantidad)').gte('fecha', desde).lte('fecha', hasta),
+    supabase.from('importaciones').select('id').eq('estado', 'activa'),
+    cargarDesgloseHamburguesas(supabase),
+  ]);
+  const activas = new Set((importaciones || []).map((i: any) => i.id));
+  const porTipo = new Map<string, number>();
+  for (const p of (pedidos || []) as any[]) {
+    if (!activas.has(p.importacion_id)) continue;
+    for (const l of p.pedidos_lineas || []) {
+      const d = desglose.porProducto.get(l.producto_id);
+      if (!d) continue;
+      for (const [tipo, n] of d) porTipo.set(tipo, (porTipo.get(tipo) || 0) + n * l.cantidad);
+    }
+  }
+  const lista = Array.from(porTipo.entries())
+    .map(([tipo, unidades]) => ({ nombre: desglose.nombres.get(tipo) || 'Hamburguesa', unidades, sinDesglose: tipo === PROMO_SIN_DESGLOSE }))
+    .sort((a, b) => Number(!!a.sinDesglose) - Number(!!b.sinDesglose) || b.unidades - a.unidades);
+  return { total: lista.reduce((a, x) => a + x.unidades, 0), porTipo: lista };
 }
 
 export async function obtenerConsumoIngredientes(

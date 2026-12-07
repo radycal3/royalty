@@ -2,6 +2,14 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import {
+  agregarComponente as agregarComponenteCore,
+  componentesDe,
+  fijarIngredienteCompuesto,
+  quitarComponente as quitarComponenteCore,
+  recalcularCompuesto,
+  recetaDerivada,
+} from '@/lib/productos/composicion'
 
 function checkboxValue(formData: FormData, name: string): boolean {
   return formData.getAll(name).includes('true')
@@ -102,11 +110,22 @@ export async function getProductoCompleto(id: string) {
     .select('*')
     .eq('producto_id', id)
 
+  // Productos que incluye (promos) y lo que aporta cada uno a la receta
+  const { data: comps } = await supabase
+    .from('recetas_componentes')
+    .select('id, componente_id, cantidad, productos:componente_id(nombre)')
+    .eq('producto_id', id)
+    .order('created_at')
+  const componentes = (comps ?? []).map((c: any) => ({ id: c.id, componente_id: c.componente_id, cantidad: c.cantidad, nombre: c.productos?.nombre ?? '' }))
+  const derivada = componentes.length ? Object.fromEntries(await recetaDerivada(supabase, id)) : {}
+
   return {
     producto,
     precios: precios ?? [],
     receta: receta ?? [],
     aliases: aliases ?? [],
+    componentes,
+    derivada: derivada as Record<string, number>,
   }
 }
 
@@ -179,6 +198,16 @@ export async function duplicarProducto(id: string, nuevoNombre: string) {
         data: nuevo,
       }
     }
+  }
+
+  // Si es una promo armada con productos, copia también eso
+  const [{ data: comps }, { data: ajs }] = await Promise.all([
+    supabase.from('recetas_componentes').select('componente_id, cantidad').eq('producto_id', id),
+    supabase.from('recetas_ajustes').select('ingrediente_id, cantidad').eq('producto_id', id),
+  ])
+  if (comps?.length) {
+    await supabase.from('recetas_componentes').insert(comps.map((c) => ({ producto_id: nuevo.id, componente_id: c.componente_id, cantidad: c.cantidad })))
+    if (ajs?.length) await supabase.from('recetas_ajustes').insert(ajs.map((a) => ({ producto_id: nuevo.id, ingrediente_id: a.ingrediente_id, cantidad: a.cantidad })))
   }
 
   const hoy = new Date().toISOString().split('T')[0]
@@ -275,16 +304,23 @@ export async function agregarItemReceta(productoId: string, formData: FormData) 
   const supabase = await createClient()
   const ingrediente_id = formData.get('ingrediente_id') as string
   const cantidad = Number(formData.get('cantidad'))
+  if (!(cantidad > 0)) return { error: 'La cantidad tiene que ser mayor a 0' }
 
-  const { error } = await supabase.from('recetas').insert({
-    producto_id: productoId,
-    ingrediente_id,
-    cantidad,
-  })
-
-  if (error) {
-    if (error.code === '23505') return { error: 'Este ingrediente ya está en la receta' }
-    return { error: error.message }
+  try {
+    // Producto compuesto: el ingrediente se suma a lo que traen sus productos
+    if ((await componentesDe(supabase, productoId)).length) {
+      const { data: actual } = await supabase.from('recetas').select('cantidad').eq('producto_id', productoId).eq('ingrediente_id', ingrediente_id).maybeSingle()
+      await fijarIngredienteCompuesto(supabase, productoId, ingrediente_id, Number(actual?.cantidad ?? 0) + cantidad)
+    } else {
+      const { error } = await supabase.from('recetas').insert({ producto_id: productoId, ingrediente_id, cantidad })
+      if (error) {
+        if (error.code === '23505') return { error: 'Este ingrediente ya está en la receta: cambiá la cantidad en la tabla' }
+        return { error: error.message }
+      }
+      await recalcularCompuesto(supabase, productoId) // actualiza las promos que lo incluyen
+    }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' }
   }
   revalidatePath('/productos')
   return { success: true }
@@ -292,8 +328,63 @@ export async function agregarItemReceta(productoId: string, formData: FormData) 
 
 export async function eliminarItemReceta(recetaId: string) {
   const supabase = await createClient()
-  const { error } = await supabase.from('recetas').delete().eq('id', recetaId)
-  if (error) return { error: error.message }
+  const { data: fila } = await supabase.from('recetas').select('producto_id, ingrediente_id').eq('id', recetaId).maybeSingle()
+  if (!fila) return { error: 'Ese ingrediente ya no está en la receta' }
+  try {
+    if ((await componentesDe(supabase, fila.producto_id)).length) {
+      await fijarIngredienteCompuesto(supabase, fila.producto_id, fila.ingrediente_id, 0)
+    } else {
+      const { error } = await supabase.from('recetas').delete().eq('id', recetaId)
+      if (error) return { error: error.message }
+      await recalcularCompuesto(supabase, fila.producto_id)
+    }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' }
+  }
+  revalidatePath('/productos')
+  return { success: true }
+}
+
+export async function cambiarCantidadReceta(recetaId: string, cantidad: number) {
+  const supabase = await createClient()
+  if (!(cantidad > 0)) return { error: 'La cantidad tiene que ser mayor a 0 (para sacarlo usá el tacho)' }
+  const { data: fila } = await supabase.from('recetas').select('producto_id, ingrediente_id').eq('id', recetaId).maybeSingle()
+  if (!fila) return { error: 'Ese ingrediente ya no está en la receta' }
+  try {
+    if ((await componentesDe(supabase, fila.producto_id)).length) {
+      await fijarIngredienteCompuesto(supabase, fila.producto_id, fila.ingrediente_id, cantidad)
+    } else {
+      const { error } = await supabase.from('recetas').update({ cantidad }).eq('id', recetaId)
+      if (error) return { error: error.message }
+      await recalcularCompuesto(supabase, fila.producto_id)
+    }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' }
+  }
+  revalidatePath('/productos')
+  return { success: true }
+}
+
+// ─── Productos incluidos (promos armadas con otros productos) ───
+
+export async function agregarComponente(productoId: string, componenteId: string, cantidad: number) {
+  const supabase = await createClient()
+  try {
+    await agregarComponenteCore(supabase, productoId, componenteId, cantidad)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' }
+  }
+  revalidatePath('/productos')
+  return { success: true }
+}
+
+export async function quitarComponente(componenteRowId: string) {
+  const supabase = await createClient()
+  try {
+    await quitarComponenteCore(supabase, componenteRowId)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' }
+  }
   revalidatePath('/productos')
   return { success: true }
 }

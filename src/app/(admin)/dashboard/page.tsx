@@ -19,6 +19,8 @@ import {
   obtenerKpisRango,
   obtenerGastosDesglose,
   obtenerRankingProductos,
+  obtenerHamburguesasDesglose,
+  type HamburguesasDesglose,
   obtenerConsumoIngredientes,
   obtenerSaludClientes,
   obtenerContactosCliente,
@@ -2084,6 +2086,7 @@ export default function DashboardPage() {
   const [kpis, setKpis] = useState<KpisConDelta | null>(null);
   const [gastos, setGastos] = useState<GastoDesglose[]>([]);
   const [ranking, setRanking] = useState<ProductoRanking[]>([]);
+  const [hamburguesas, setHamburguesas] = useState<HamburguesasDesglose | null>(null);
   const [ingredientes, setIngredientes] = useState<IngredienteConsumo[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -2161,11 +2164,12 @@ export default function DashboardPage() {
     setError(null);
 
     try {
-      const [kpisData, gastosData, rankingData, ingredientesData] = await Promise.all([
+      const [kpisData, gastosData, rankingData, ingredientesData, hamburguesasData] = await Promise.all([
         obtenerKpisRango(r),
         obtenerGastosDesglose(r.desde, r.hasta),
         obtenerRankingProductos(r.desde, r.hasta),
         obtenerConsumoIngredientes(r.desde, r.hasta),
+        obtenerHamburguesasDesglose(r.desde, r.hasta).catch(() => null),
       ]);
 
       if (requestId !== requestIdRef.current) return; // respuesta obsoleta, ignorar
@@ -2173,6 +2177,7 @@ export default function DashboardPage() {
       setKpis(kpisData);
       setGastos(gastosData);
       setRanking(rankingData);
+      setHamburguesas(hamburguesasData);
       setIngredientes(ingredientesData);
 
       if (requestId === requestIdRef.current) {
@@ -2664,6 +2669,37 @@ export default function DashboardPage() {
                 esPuntoPorcentual
               />
             </KpiCardHero>
+          </div>
+
+          {/* ── Hamburguesas vendidas (las promos cuentan como las que traen) ── */}
+          <div data-print="section" className="rounded-2xl border border-border bg-surface p-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">Hamburguesas vendidas</div>
+                <div className="mt-2 flex items-baseline gap-3">
+                  <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-text-primary">
+                    {kpis.actual.hamburguesasVendidas.toLocaleString('es-AR')}
+                  </span>
+                  <Delta actual={kpis.actual.hamburguesasVendidas} anterior={kpis.anterior?.hamburguesasVendidas ?? null} />
+                </div>
+              </div>
+              <span className="text-xs text-text-muted">
+                {kpis.actual.hamburguesasPorPedido > 0 ? `${kpis.actual.hamburguesasPorPedido.toFixed(1).replace('.', ',')} por pedido · ` : ''}cada promo suma las 2 que trae
+              </span>
+            </div>
+            {hamburguesas && hamburguesas.porTipo.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {hamburguesas.porTipo.map((h) => (
+                  <span
+                    key={h.nombre}
+                    title={h.sinDesglose ? 'Promos que todavía no tienen cargadas sus hamburguesas en Productos: se cuentan como 2' : undefined}
+                    className={`rounded-full border px-3 py-1 text-xs ${h.sinDesglose ? 'border-dashed border-border-strong text-text-muted' : 'border-border bg-surface-alt text-text-secondary'}`}
+                  >
+                    <span className="font-semibold tabular-nums text-text-primary">{h.unidades.toLocaleString('es-AR')}</span> {h.nombre}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <ZonaDivisor label="Por qué ese resultado" />

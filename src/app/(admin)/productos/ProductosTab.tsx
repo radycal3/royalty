@@ -15,6 +15,9 @@ import {
   agregarPrecio,
   agregarItemReceta,
   eliminarItemReceta,
+  cambiarCantidadReceta,
+  agregarComponente,
+  quitarComponente,
   agregarAlias,
   eliminarAlias,
   calcularCostoProducto,
@@ -28,8 +31,9 @@ type ProductoConMetricas = {
 type IngredienteMin = { id: string; nombre: string; activo: boolean }
 type PrecioHist = { id: string; precio: number; fecha_vigencia: string }
 type Alias = { id: string; nombre_pedix: string }
+type Componente = { id: string; componente_id: string; cantidad: number; nombre: string }
 type CostoDetalle = {
-  receta_id: string; ingrediente_nombre: string; unidad_receta: string;
+  receta_id: string; ingrediente_id: string; ingrediente_nombre: string; unidad_receta: string;
   cantidad: number; costo_por_unidad_receta: number; costo_parcial: number;
 }
 type CostoCalc = {
@@ -47,6 +51,7 @@ const ProductosTab = forwardRef<ProductosTabHandle>(function ProductosTab(_, ref
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detalle, setDetalle] = useState<{
     producto: any; precios: PrecioHist[]; receta: any[]; aliases: Alias[];
+    componentes: Componente[]; derivada: Record<string, number>;
   } | null>(null)
   const [costoCalc, setCostoCalc] = useState<CostoCalc | null>(null)
   const [showNew, setShowNew] = useState(false)
@@ -134,6 +139,38 @@ const ProductosTab = forwardRef<ProductosTabHandle>(function ProductosTab(_, ref
       const r = await eliminarItemReceta(recetaId)
       if (r.error) { show(r.error, 'error'); return }
       show('Ingrediente eliminado de la receta')
+      await Promise.all([loadProductos(), loadDetalle(selectedId)])
+    })
+  }
+
+  async function handleCantidadReceta(recetaId: string, cantidad: number) {
+    if (!selectedId) return
+    startTransition(async () => {
+      const r = await cambiarCantidadReceta(recetaId, cantidad)
+      if (r.error) { show(r.error, 'error'); return }
+      show('Cantidad actualizada')
+      await Promise.all([loadProductos(), loadDetalle(selectedId)])
+    })
+  }
+
+  async function handleAgregarComponente(fd: FormData) {
+    if (!selectedId) return
+    const componenteId = fd.get('componente_id') as string
+    const cantidad = Number(fd.get('cantidad') || 1)
+    startTransition(async () => {
+      const r = await agregarComponente(selectedId, componenteId, cantidad)
+      if (r.error) { show(r.error, 'error'); return }
+      show('Producto agregado: la receta se armó sola')
+      await Promise.all([loadProductos(), loadDetalle(selectedId)])
+    })
+  }
+
+  async function handleQuitarComponente(id: string) {
+    if (!selectedId) return
+    startTransition(async () => {
+      const r = await quitarComponente(id)
+      if (r.error) { show(r.error, 'error'); return }
+      show('Producto quitado de la receta')
       await Promise.all([loadProductos(), loadDetalle(selectedId)])
     })
   }
@@ -381,7 +418,42 @@ const ProductosTab = forwardRef<ProductosTabHandle>(function ProductosTab(_, ref
               </form>
             </div>
             <div>
+              <h3 className="text-sm font-semibold text-text-primary mb-1">Productos incluidos</h3>
+              <p className="text-xs text-text-muted mb-3">
+                Para promos y combos: elegí las hamburguesas (u otros productos) que trae y la receta se arma sola con sus ingredientes.
+                Si después cambiás la receta de una hamburguesa, la promo se actualiza. En el dashboard cada promo cuenta como las hamburguesas que trae.
+              </p>
+              {detalle.componentes.length > 0 && (
+                <div className="space-y-1.5 mb-3">
+                  {detalle.componentes.map((c) => (
+                    <div key={c.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-alt text-sm">
+                      <span><span className="font-semibold">{c.cantidad} ×</span> {c.nombre}</span>
+                      <button onClick={() => handleQuitarComponente(c.id)} disabled={pending} title="Quitar" className="p-1 text-text-muted hover:text-negative"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form key={`comp-${detalle.producto.id}-${detalle.componentes.length}`} action={handleAgregarComponente} className="flex items-end gap-2">
+                <Field label="Producto">
+                  <Select name="componente_id" required>
+                    <option value="">Seleccionar...</option>
+                    {productos
+                      .filter((p) => p.id !== detalle.producto.id && p.activo)
+                      .sort((a, b) => (a.categoria === 'hamburguesa' ? 0 : 1) - (b.categoria === 'hamburguesa' ? 0 : 1) || a.nombre.localeCompare(b.nombre))
+                      .map((p) => (<option key={p.id} value={p.id}>{p.nombre}</option>))}
+                  </Select>
+                </Field>
+                <Field label="Cant."><Input name="cantidad" type="number" min="1" step="1" required defaultValue="1" className="!w-20" /></Field>
+                <Button type="submit" disabled={pending} size="md">Agregar</Button>
+              </form>
+            </div>
+            <div>
               <h3 className="text-sm font-semibold text-text-primary mb-3">Receta</h3>
+              {detalle.componentes.length > 0 && (
+                <p className="text-xs text-text-muted mb-2">
+                  Se arma con los productos incluidos. Si algo cambia en la promo (ej. va una sola bolsa), corregí la cantidad acá y queda guardado como ajuste.
+                </p>
+              )}
               {costoCalc?.detalle && costoCalc.detalle.length > 0 ? (
                 <div className="bg-surface-alt rounded-lg overflow-hidden mb-4">
                   <table className="w-full text-sm">
@@ -390,7 +462,14 @@ const ProductosTab = forwardRef<ProductosTabHandle>(function ProductosTab(_, ref
                       {costoCalc.detalle.map((d) => (
                         <tr key={d.receta_id} className="border-b border-border last:border-0">
                           <td className="px-3 py-2">{d.ingrediente_nombre}</td>
-                          <td className="px-3 py-2 text-right text-text-secondary">{d.cantidad} {d.unidad_receta}</td>
+                          <td className="px-3 py-2 text-right text-text-secondary whitespace-nowrap">
+                            <CantidadEditable key={`${d.receta_id}-${d.cantidad}`} valor={d.cantidad} disabled={pending} onGuardar={(n) => handleCantidadReceta(d.receta_id, n)} /> {d.unidad_receta}
+                            {detalle.componentes.length > 0 && Math.abs(d.cantidad - (detalle.derivada[d.ingrediente_id] ?? 0)) > 0.0001 && (
+                              <span className="block text-[10px] text-text-muted">
+                                {d.cantidad - (detalle.derivada[d.ingrediente_id] ?? 0) > 0 ? '+' : ''}{Number((d.cantidad - (detalle.derivada[d.ingrediente_id] ?? 0)).toFixed(4))} propio de la promo
+                              </span>
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-right font-medium">{formatARS(d.costo_parcial)}</td>
                           <td className="px-1 py-2"><button onClick={() => handleEliminarReceta(d.receta_id)} className="p-1 text-text-muted hover:text-negative"><Trash2 className="w-3.5 h-3.5" /></button></td>
                         </tr>
@@ -438,6 +517,27 @@ const ProductosTab = forwardRef<ProductosTabHandle>(function ProductosTab(_, ref
 })
 
 export default ProductosTab
+
+function CantidadEditable({ valor, disabled, onGuardar }: { valor: number; disabled: boolean; onGuardar: (n: number) => void }) {
+  const [v, setV] = useState(String(valor))
+  const guardar = () => {
+    const n = Number(v.replace(',', '.'))
+    if (!(n > 0)) { setV(String(valor)); return }
+    if (Math.abs(n - valor) > 0.00001) onGuardar(n)
+  }
+  return (
+    <input
+      value={v}
+      disabled={disabled}
+      inputMode="decimal"
+      onChange={(e) => setV(e.target.value)}
+      onBlur={guardar}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+      className="w-16 rounded-md border border-transparent bg-transparent px-1 py-0.5 text-right hover:border-border focus:border-gold focus:bg-surface focus:outline-none"
+      title="Tocá para cambiar la cantidad"
+    />
+  )
+}
 
 function FormProducto({ onSubmit, pending, initial, isNew }: {
   onSubmit: (fd: FormData) => void; pending: boolean; initial?: any; isNew?: boolean;
