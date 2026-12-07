@@ -133,10 +133,10 @@ const ATRAS: Partial<Record<EstadoPedido, EstadoPedido[]>> = {
 };
 
 /** Pasos para llevar un pedido a otra columna arrastrándolo (null = no se puede). */
-function pasosHasta(p: PedidoTablero, destino: EstadoPedido): EstadoPedido[] | null {
+function pasosHasta(p: PedidoTablero, destino: EstadoPedido, esAdmin = false): EstadoPedido[] | null {
   if (destino === p.estado || p.estado === 'cancelado') return null;
-  // Cancelar: se pide el motivo (no aplica a pedidos ya entregados)
-  if (destino === 'cancelado') return p.estado === 'entregado' ? null : ['cancelado'];
+  // Cancelar: se pide el motivo (un pedido ya entregado lo anula solo el admin)
+  if (destino === 'cancelado') return p.estado === 'entregado' && !esAdmin ? null : ['cancelado'];
   if (destino === 'en_camino' && p.tipo_entrega !== 'delivery') return null;
   const i = ORDEN_ESTADOS.indexOf(p.estado);
   const j = ORDEN_ESTADOS.indexOf(destino);
@@ -470,11 +470,11 @@ export default function CentroPedidosPage() {
 
   /** Soltar un pedido en otra columna: recorre las etapas intermedias. */
   async function soltarEn(p: PedidoTablero, destino: EstadoPedido) {
-    const pasos = pasosHasta(p, destino);
+    const pasos = pasosHasta(p, destino, tablero?.esAdmin);
     if (!pasos) {
       showToast(
         destino === 'cancelado'
-          ? 'Un pedido entregado no se cancela'
+          ? 'Un pedido entregado lo cancela solo el admin'
           : destino === 'en_camino' && p.tipo_entrega !== 'delivery'
           ? 'Es para retirar: no sale con cadete'
           : `No se puede pasar de “${ESTADOS_LABEL[p.estado]}” a “${ESTADOS_LABEL[destino]}”`,
@@ -845,7 +845,7 @@ export default function CentroPedidosPage() {
             {COLUMNAS.map((c) => {
               const lista = porEstado.get(c.key) || [];
               const Icono = c.icon;
-              const valido = !!arrastrando && !!pasosHasta(arrastrando, c.key);
+              const valido = !!arrastrando && !!pasosHasta(arrastrando, c.key, tablero?.esAdmin);
               const encima = valido && sobre === c.key;
               const total = lista.reduce((a, p) => a + p.total, 0);
               return (
@@ -976,6 +976,7 @@ export default function CentroPedidosPage() {
       <DetallePedido
         p={detalle}
         cadetes={tablero?.cadetes ?? []}
+        esAdmin={!!tablero?.esAdmin}
         ocupado={!!detalle && ocupado === detalle.id}
         onClose={() => setAbierto(null)}
         onAvanzar={(cad) => detalle && avanzar(detalle, cad)}
@@ -1092,11 +1093,15 @@ export default function CentroPedidosPage() {
       <ModalCancelar
         p={cancelando}
         onClose={() => setCancelando(null)}
-        onConfirmar={async (motivo, devolver) => {
+        onConfirmar={async (motivo, devolver, cuentaViaje) => {
           const p = cancelando;
           if (!p) return;
           setCancelando(null);
-          const ok = await ejecutar(p.id, () => cambiarEstado(p.id, 'cancelado', { motivo }), `Pedido #${p.numero} cancelado`);
+          const ok = await ejecutar(
+            p.id,
+            () => cambiarEstado(p.id, 'cancelado', { motivo, cuentaViaje }),
+            cuentaViaje ? `Pedido #${p.numero} cancelado · viaje contado a ${p.cadete_nombre}` : `Pedido #${p.numero} cancelado`
+          );
           if (ok && devolver) await ejecutar(p.id, () => devolverCobro(p.id), 'Devolución registrada en caja');
         }}
       />
@@ -1294,6 +1299,7 @@ function TarjetaPedido({
           <p className="mt-1 rounded-lg bg-negative-bg px-2 py-1 text-[11px] font-semibold leading-snug text-negative">
             <Ban className="mr-1 inline h-3 w-3" />
             {p.cancelado_motivo || 'Sin motivo'}
+            {p.cuenta_viaje && p.cadete_nombre ? ` · viaje contado a ${p.cadete_nombre}` : ''}
           </p>
         )}
         <p className="mt-0.5 truncate text-sm font-medium text-text-primary">{p.cliente_nombre}</p>
@@ -1485,9 +1491,11 @@ function DetallePedido({
   onCompartir,
   totalParadas,
   etaMin,
+  esAdmin,
 }: {
   p: PedidoTablero | null;
   cadetes: CadeteActivo[];
+  esAdmin: boolean;
   ocupado: boolean;
   onClose: () => void;
   onAvanzar: (cadeteId?: string) => void;
@@ -1937,14 +1945,17 @@ function DetallePedido({
               Deshacer entregado
             </Button>
           )}
-          {!cerrado && (
+          {(!cerrado || (d.estado === 'entregado' && esAdmin)) && (
             <Button size="sm" variant="ghost" className="text-negative hover:bg-negative-bg hover:text-negative" onClick={onCancelar}>
               <X className="h-3.5 w-3.5" /> Cancelar pedido
             </Button>
           )}
         </section>
         {d.estado === 'cancelado' && d.cancelado_motivo && (
-          <p className="rounded-xl bg-negative-bg px-3 py-2 text-sm text-negative">Cancelado: {d.cancelado_motivo}</p>
+          <p className="rounded-xl bg-negative-bg px-3 py-2 text-sm text-negative">
+            Cancelado: {d.cancelado_motivo}
+            {d.cuenta_viaje && d.cadete_nombre ? ` · el viaje se le cuenta a ${d.cadete_nombre}` : ''}
+          </p>
         )}
         {d.estado === 'entregado' && (
           <p className="text-xs text-text-muted">
@@ -1999,15 +2010,19 @@ function ModalUber({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClo
   );
 }
 
-function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClose: () => void; onConfirmar: (motivo: string, devolver: boolean) => void }) {
+function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; onClose: () => void; onConfirmar: (motivo: string, devolver: boolean, cuentaViaje: boolean) => void }) {
   const [motivo, setMotivo] = useState('');
   const [otro, setOtro] = useState('');
   const puedeDevolver = !!p && !p.devuelto && (!!p.cobro || (p.pagado && !p.cobra_cadete));
   const [devolver, setDevolver] = useState(true);
+  // Si el pedido tiene cadete, se pregunta si el viaje le cuenta igual
+  const conCadete = !!p && p.tipo_entrega === 'delivery' && !p.uber && !!p.cadete_id;
+  const [cuentaViaje, setCuentaViaje] = useState<boolean | null>(null);
   useEffect(() => {
     setMotivo('');
     setOtro('');
     setDevolver(true);
+    setCuentaViaje(null);
   }, [p?.id]);
   // "Otro" exige contar qué pasó; en el resto el detalle es opcional
   const final = motivo === 'Otro' ? (otro.trim() ? `Otro: ${otro.trim()}` : '') : motivo ? (otro.trim() ? `${motivo} · ${otro.trim()}` : motivo) : '';
@@ -2022,7 +2037,7 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
           <Button variant="secondary" onClick={onClose}>
             Volver
           </Button>
-          <Button variant="danger" disabled={!final} onClick={() => onConfirmar(final, puedeDevolver && devolver)}>
+          <Button variant="danger" disabled={!final || (conCadete && cuentaViaje === null)} onClick={() => onConfirmar(final, puedeDevolver && devolver, conCadete && !!cuentaViaje)}>
             Cancelar pedido
           </Button>
         </>
@@ -2046,6 +2061,30 @@ function ModalCancelar({ p, onClose, onConfirmar }: { p: PedidoTablero | null; o
           </button>
         ))}
       </div>
+      {conCadete && (
+        <div className="mt-3 rounded-xl border border-border px-3 py-2.5">
+          <p className="text-sm font-semibold text-text-primary">¿Le contamos el viaje a {p!.cadete_nombre}?</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {[
+              { v: true, t: 'Sí, hizo el viaje' },
+              { v: false, t: 'No, no lo cuenta' },
+            ].map((o) => (
+              <button
+                key={String(o.v)}
+                onClick={() => setCuentaViaje(o.v)}
+                className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+                  cuentaViaje === o.v ? 'border-ink bg-ink text-white' : 'border-border text-text-secondary hover:border-border-strong'
+                }`}
+              >
+                {o.t}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-text-muted">
+            Si le cuenta, suma el viaje en su noche (pago y Royals) aunque el pedido no sea venta.
+          </p>
+        </div>
+      )}
       {puedeDevolver && (
         <label className="mt-3 flex items-start gap-2 rounded-xl border border-border px-3 py-2.5 text-sm text-text-secondary">
           <input type="checkbox" checked={devolver} onChange={(e) => setDevolver(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-gold-dark)]" />

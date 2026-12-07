@@ -61,9 +61,9 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
   const [peds, rends] = await Promise.all([
     admin
       .from('tienda_pedidos')
-      .select('cadete_id, viajes, total, medio_pago, efectivo_recibido, efectivo_recibido_at, equipo:cadete_id(nombre)')
+      .select('cadete_id, estado, viajes, total, medio_pago, efectivo_recibido, efectivo_recibido_at, equipo:cadete_id(nombre)')
       .eq('fecha_operativa', fecha)
-      .eq('estado', 'entregado')
+      .or('estado.eq.entregado,and(estado.eq.cancelado,cuenta_viaje.eq.true)')
       .eq('tipo_entrega', 'delivery')
       .not('cadete_id', 'is', null),
     admin.from('cadetes_rendiciones').select('equipo_id, rendido, nota').eq('fecha', fecha),
@@ -75,6 +75,11 @@ async function calcularRendicion(admin: Admin, fecha: string, t: Awaited<ReturnT
     const a = acc.get(p.cadete_id) || { nombre: (p as any).equipo?.nombre ?? 'Cadete', entregas: 0, viajes: 0, efectivo: 0, entregado: 0 };
     a.entregas += 1;
     a.viajes += Number(p.viajes || 0);
+    // Cancelado con viaje contado: suma el viaje, no hay plata que rendir
+    if ((p as any).estado === 'cancelado') {
+      acc.set(p.cadete_id, a);
+      continue;
+    }
     if (p.medio_pago === 'efectivo') a.efectivo += Number(p.total || 0);
     if (p.medio_pago === 'efectivo' && (p as any).efectivo_recibido_at) a.entregado += Number((p as any).efectivo_recibido ?? p.total ?? 0);
     acc.set(p.cadete_id, a);

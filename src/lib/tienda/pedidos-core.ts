@@ -365,7 +365,7 @@ const TRANSICIONES: Record<EstadoPedido, EstadoPedido[]> = {
   preparando: ['listo', 'nuevo', 'cancelado'],
   listo: ['en_camino', 'entregado', 'preparando', 'cancelado'],
   en_camino: ['entregado', 'listo', 'cancelado'],
-  entregado: ['en_camino', 'listo'], // deshacer un "entregado" tocado por error
+  entregado: ['en_camino', 'listo', 'cancelado'], // deshacer un "entregado" tocado por error / anularlo (solo admin)
   cancelado: [],
 };
 
@@ -373,7 +373,7 @@ export async function cambiarEstadoPedido(
   admin: SupabaseClient,
   pedidoId: string,
   nuevo: EstadoPedido,
-  extra: { motivo?: string; detalle?: string; cadeteId?: string | null; canceladoPor?: string } = {}
+  extra: { motivo?: string; detalle?: string; cadeteId?: string | null; canceladoPor?: string; cuentaViaje?: boolean } = {}
 ): Promise<{ ok: true } | { ok: false; mensaje: string }> {
   const { data: p } = await admin
     .from('tienda_pedidos')
@@ -402,14 +402,17 @@ export async function cambiarEstadoPedido(
     cambios.cancelado_at = ahora;
     cambios.cancelado_motivo = (extra.motivo || '').trim().slice(0, 200);
     if (extra.canceladoPor) cambios.cancelado_por = extra.canceladoPor;
+    // El viaje se le cuenta al cadete solo si lo pidió el admin y hubo cadete
+    cambios.cuenta_viaje = !!extra.cuentaViaje && !!p.cadete_id && p.tipo_entrega === 'delivery';
   }
 
   const { error } = await admin.from('tienda_pedidos').update(cambios).eq('id', pedidoId).eq('estado', actual);
   if (error) return { ok: false, mensaje: error.message };
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: pedidoId, estado: nuevo, detalle: extra.detalle || extra.motivo || null });
 
-  // Cancelado: vuelve el stock controlado que se había reservado
-  if (nuevo === 'cancelado' && Array.isArray(p.stock_descontado) && p.stock_descontado.length) {
+  // Cancelado: vuelve el stock controlado que se había reservado (si ya se
+  // entregó, la comida se consumió: no vuelve)
+  if (nuevo === 'cancelado' && actual !== 'entregado' && Array.isArray(p.stock_descontado) && p.stock_descontado.length) {
     const { error: errRep } = await admin.rpc('tienda_reponer_stock', { p_items: p.stock_descontado });
     if (!errRep) await admin.from('tienda_pedidos').update({ stock_descontado: [] }).eq('id', pedidoId);
   }
@@ -442,7 +445,7 @@ export async function cambiarEstadoPedido(
   }
 
   // Jornada del cadete: los viajes de la noche se cargan solos en Cadetes
-  if ((nuevo === 'entregado' || actual === 'entregado') && p.cadete_id && p.tipo_entrega === 'delivery' && !p.es_prueba) {
+  if ((nuevo === 'entregado' || nuevo === 'cancelado' || actual === 'entregado') && p.cadete_id && p.tipo_entrega === 'delivery' && !p.es_prueba) {
     try {
       const { sincronizarJornadaTienda } = await import('@/lib/cadetes/jornadas');
       await sincronizarJornadaTienda(admin, p.cadete_id, p.fecha_operativa, await adminPorDefecto(admin));

@@ -130,7 +130,8 @@ export async function sincronizarJornadaTienda(
       .select('viajes')
       .eq('cadete_id', cadeteId)
       .eq('fecha_operativa', fecha)
-      .eq('estado', 'entregado')
+      // Entregados + cancelados a los que el admin les contó el viaje
+      .or('estado.eq.entregado,and(estado.eq.cancelado,cuenta_viaje.eq.true)')
       .eq('tipo_entrega', 'delivery')
       .eq('es_prueba', false),
     admin

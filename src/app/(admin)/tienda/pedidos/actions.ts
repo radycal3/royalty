@@ -14,13 +14,17 @@ import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } f
 import type { CategoriaTienda, EstadoPedido, ItemCarrito, MedioPago, OpcionCongelada } from '@/lib/tienda/tipos';
 
 async function exigirAdmin(): Promise<string> {
+  return (await usuarioPanel()).id;
+}
+
+async function usuarioPanel(): Promise<{ id: string; rol: string }> {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) throw new Error('No autenticado');
   const { data: yo } = await supabase.from('usuarios').select('rol').eq('id', auth.user.id).single();
   // Admin y tomador de pedidos (este módulo es parte de la operación de la noche)
   if (yo?.rol !== 'admin' && yo?.rol !== 'tomador') throw new Error('No autorizado');
-  return auth.user.id;
+  return { id: auth.user.id, rol: yo.rol };
 }
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -69,6 +73,7 @@ export type PedidoTablero = {
   cadete_nombre: string | null;
   uber: boolean;               // salió en Uber (sin cadete)
   uber_costo: number | null;
+  cuenta_viaje: boolean;       // cancelado, pero el viaje se le contó al cadete
   orden_ruta: number | null;   // parada dentro del viaje del cadete
   ruta_lote: string | null;
   created_at: string;
@@ -140,6 +145,7 @@ export type Tablero = {
   local: { lat: number; lng: number };
   nombreTienda: string;
   requiereConfirmacion: boolean;
+  esAdmin: boolean;
 };
 
 const num = (v: unknown) => (v == null ? 0 : Number(v));
@@ -159,7 +165,7 @@ const numN = (v: unknown) => (v == null ? null : Number(v));
 // ─── Tablero ───────────────────────────────────────────────────────────────
 
 export async function obtenerTablero(fecha?: string): Promise<Tablero> {
-  await exigirAdmin();
+  const yo = await usuarioPanel();
   const admin = createAdminClient();
   const hoy = fechaOperativa();
   const noche = fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : hoy;
@@ -294,6 +300,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
       cadete_nombre: p.cadete_id ? cadeteNombre.get(p.cadete_id) ?? 'Cadete' : p.uber ? 'Uber' : null,
       uber: !!p.uber,
       uber_costo: numN(p.uber_costo),
+      cuenta_viaje: !!p.cuenta_viaje,
       orden_ruta: p.orden_ruta ?? null,
       ruta_lote: p.ruta_lote ?? null,
       created_at: p.created_at,
@@ -370,7 +377,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
     cambio: validos.reduce((a, p) => a + (p.efectivo_cambio || 0), 0),
   };
 
-  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre, requiereConfirmacion: config.requiere_confirmacion };
+  return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre, requiereConfirmacion: config.requiere_confirmacion, esAdmin: yo.rol === 'admin' };
 }
 
 // ─── Acciones ──────────────────────────────────────────────────────────────
@@ -382,9 +389,10 @@ const ESTADOS: EstadoPedido[] = ['nuevo', 'preparando', 'listo', 'en_camino', 'e
 export async function cambiarEstado(
   id: string,
   estado: EstadoPedido,
-  extra: { motivo?: string; cadeteId?: string | null } = {}
+  extra: { motivo?: string; cadeteId?: string | null; cuentaViaje?: boolean } = {}
 ): Promise<Res> {
-  const usuarioId = await exigirAdmin();
+  const yo = await usuarioPanel();
+  const usuarioId = yo.id;
   if (!ESTADOS.includes(estado)) return { ok: false, mensaje: 'Estado inválido' };
   const admin = createAdminClient();
   let quien = '';
@@ -392,6 +400,9 @@ export async function cambiarEstado(
     if (!(extra.motivo || '').trim()) return { ok: false, mensaje: 'Indicá el motivo de la cancelación' };
     const { data: u } = await admin.from('usuarios').select('nombre, email').eq('id', usuarioId).maybeSingle();
     quien = (u?.nombre || u?.email || '').trim();
+    // Anular un pedido ya entregado es solo para el admin
+    const { data: pc } = await admin.from('tienda_pedidos').select('estado').eq('id', id).maybeSingle();
+    if (pc?.estado === 'entregado' && yo.rol !== 'admin') return { ok: false, mensaje: 'Solo el admin puede cancelar un pedido ya entregado' };
   }
   if (extra.cadeteId) {
     const { data: c } = await admin.from('equipo').select('id').eq('id', extra.cadeteId).eq('rol', 'cadete').maybeSingle();
@@ -407,8 +418,9 @@ export async function cambiarEstado(
   return cambiarEstadoPedido(admin, id, estado, {
     motivo: extra.motivo,
     cadeteId: extra.cadeteId ?? undefined,
-    detalle: estado === 'cancelado' ? `${extra.motivo}${quien ? ` · canceló ${quien}` : ''}` : 'panel',
+    detalle: estado === 'cancelado' ? `${extra.motivo}${extra.cuentaViaje ? ' · el viaje se le cuenta al cadete' : ''}${quien ? ` · canceló ${quien}` : ''}` : 'panel',
     canceladoPor: estado === 'cancelado' ? usuarioId : undefined,
+    cuentaViaje: estado === 'cancelado' ? !!extra.cuentaViaje : undefined,
   });
 }
 

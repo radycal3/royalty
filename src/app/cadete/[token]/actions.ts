@@ -130,9 +130,9 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
       .order('created_at'),
     admin
       .from('tienda_pedidos')
-      .select('numero, viajes, total, medio_pago, distancia_km, entregado_at, efectivo_recibido, efectivo_recibido_at')
+      .select('numero, estado, viajes, total, medio_pago, distancia_km, entregado_at, cancelado_at, efectivo_recibido, efectivo_recibido_at')
       .eq('cadete_id', cadete.id)
-      .eq('estado', 'entregado')
+      .or('estado.eq.entregado,and(estado.eq.cancelado,cuenta_viaje.eq.true)')
       .eq('fecha_operativa', hoy),
     admin.from('configuracion').select('clave, valor').in('clave', ['cadete_base_minima', 'cadete_valor_viaje', 'cadete_viajes_por_royal']),
     cargarConfig(admin),
@@ -155,7 +155,8 @@ export async function obtenerEstadoCadete(token: string): Promise<EstadoCadete> 
   const baseMinima = cfg.get('cadete_base_minima') || 0;
   const valorViaje = cfg.get('cadete_valor_viaje') || 0;
   const viajesPorRoyal = cfg.get('cadete_viajes_por_royal') || 10;
-  const ent = (entregados.data || []) as any[];
+  // Los cancelados con viaje contado suman viajes y pago, pero no plata a rendir
+  const ent = ((entregados.data || []) as any[]).map((p) => (p.estado === 'cancelado' ? { ...p, medio_pago: 'anulado', entregado_at: p.entregado_at || p.cancelado_at } : p));
   const viajes = ent.reduce((a, p) => a + num(p.viajes), 0);
   const efectivo = ent.filter((p) => p.medio_pago === 'efectivo').reduce((a, p) => a + num(p.total), 0);
   const entregado = ent
