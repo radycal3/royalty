@@ -4,6 +4,7 @@ import CommandPalette from '@/components/layout/CommandPalette'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { asegurarConsumoEquipo } from '@/lib/consumo/equipo'
+import { asegurarSueldosSemanales } from '@/lib/gastos/sueldos'
 import { cancelarNuevosVencidos } from '@/lib/tienda/limpieza'
 
 // El rol decide qué ve el menú (el tomador de pedidos ve solo su parte).
@@ -28,6 +29,8 @@ export default async function AdminLayout({
   const rol = await rolActual()
   // Cena del equipo de las noches que falten (rápido si ya está al día)
   if (rol === 'admin') await asegurarConsumoEquipo(createAdminClient())
+  // Sueldos de la semana con la base guardada (se editan en Gastos)
+  if (rol === 'admin') await asegurarSueldosSemanales(createAdminClient())
   // Pedidos de la tienda que nadie aceptó en 24 h → cancelados solos
   if (rol) await cancelarNuevosVencidos(createAdminClient())
   return (

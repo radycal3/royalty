@@ -1,6 +1,16 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import {
+  crearSueldosSemana,
+  guardarBaseSueldos,
+  leerBaseSueldos,
+  normalizarDetalle,
+  notaSueldos,
+  totalSueldos,
+  NOTA_SUELDOS,
+  type DetalleSueldos,
+} from '@/lib/gastos/sueldos';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -22,6 +32,7 @@ export type GastoOperativo = {
   tipo: TipoGasto;
   monto: number;
   nota: string | null;
+  detalle?: DetalleSueldos | null; // sueldos: horas y valor hora por puesto
   created_at: string;
 };
 
@@ -252,7 +263,8 @@ export async function actualizarGasto(id: string, formData: FormData) {
 
   const { error } = await supabase
     .from('gastos_operativos')
-    .update({ fecha, categoria, tipo, monto, nota })
+    // Editado a mano: deja de tener el desglose por horas
+    .update({ fecha, categoria, tipo, monto, nota, detalle: null })
     .eq('id', id);
 
   if (error) return { error: error.message };
@@ -273,5 +285,49 @@ export async function eliminarGasto(id: string) {
     .eq('id', id);
 
   if (error) return { error: error.message };
+  return { success: true };
+}
+
+// ─── Sueldos semanales (base automática) ───────────────────────────────────
+
+async function exigirUsuario() {
+  const supabase = await createClient();
+  const { data: user } = await supabase.auth.getUser();
+  if (!user.user) throw new Error('No autenticado');
+  return { supabase, userId: user.user.id };
+}
+
+export async function obtenerBaseSueldos(): Promise<DetalleSueldos> {
+  const { supabase } = await exigirUsuario();
+  return leerBaseSueldos(supabase);
+}
+
+/** Cambia las horas / valor hora / bono de un gasto de sueldos (y opcionalmente lo guarda como base de las próximas semanas). */
+export async function actualizarSueldos(id: string, detalleRaw: DetalleSueldos, guardarComoBase: boolean) {
+  const { supabase } = await exigirUsuario();
+  const detalle = normalizarDetalle(detalleRaw);
+  if (!detalle || !detalle.puestos.length) return { error: 'Cargá al menos un puesto' };
+  const monto = totalSueldos(detalle);
+  if (!(monto > 0)) return { error: 'El total tiene que ser mayor a 0' };
+  const { data: g } = await supabase.from('gastos_operativos').select('nota').eq('id', id).maybeSingle();
+  const auto = !!g?.nota?.startsWith(NOTA_SUELDOS);
+  const { error } = await supabase
+    .from('gastos_operativos')
+    .update({ monto, detalle, nota: notaSueldos(detalle, auto), categoria: 'sueldos' })
+    .eq('id', id);
+  if (error) return { error: error.message };
+  if (guardarComoBase) await guardarBaseSueldos(supabase, detalle);
+  return { success: true, monto };
+}
+
+/** Carga los sueldos de una semana con la base (si se borraron o es una semana sin cargar). */
+export async function cargarSueldosSemana(viernes: string) {
+  const { supabase, userId } = await exigirUsuario();
+  try {
+    const ok = await crearSueldosSemana(supabase, viernes, userId);
+    if (!ok) return { error: 'Esa semana ya tiene sueldos cargados' };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Error' };
+  }
   return { success: true };
 }

@@ -38,7 +38,11 @@ import {
   crearGasto,
   actualizarGasto,
   eliminarGasto,
+  actualizarSueldos,
+  cargarSueldosSemana,
+  obtenerBaseSueldos,
 } from './actions';
+import type { DetalleSueldos } from '@/lib/gastos/sueldos';
 import type { MetaAdsImportacion } from './actions-meta-ads';
 import {
   obtenerMetaAdsPeriodo,
@@ -81,6 +85,8 @@ export default function GastosPage() {
   const [showNew, setShowNew] = useState(false);
   const [showImportMeta, setShowImportMeta] = useState(false);
   const [editingGasto, setEditingGasto] = useState<GastoOperativo | null>(null);
+  const [editarSueldoAMano, setEditarSueldoAMano] = useState(false);
+  const [baseSueldos, setBaseSueldos] = useState<DetalleSueldos | null>(null);
   const [pending, startTransition] = useTransition();
   const { show, Toast } = useToast();
   const requestId = useRef(0);
@@ -91,6 +97,7 @@ export default function GastosPage() {
       const p = await obtenerPeriodoActual();
       setPeriodo(p);
       await loadGastos(p.viernes);
+      obtenerBaseSueldos().then(setBaseSueldos).catch(() => undefined);
     })();
   }, []);
 
@@ -135,6 +142,28 @@ export default function GastosPage() {
       if (r.error) { show(r.error, 'error'); return; }
       show('Gasto actualizado');
       setEditingGasto(null);
+      await loadGastos(periodo.viernes);
+    });
+  }
+
+  async function handleGuardarSueldos(detalle: DetalleSueldos, guardarComoBase: boolean) {
+    if (!editingGasto || !periodo) return;
+    startTransition(async () => {
+      const r = await actualizarSueldos(editingGasto.id, detalle, guardarComoBase);
+      if (r.error) { show(r.error, 'error'); return; }
+      show(guardarComoBase ? 'Sueldos actualizados y guardados como base de las próximas semanas' : 'Sueldos actualizados');
+      if (guardarComoBase) setBaseSueldos(detalle);
+      setEditingGasto(null);
+      await loadGastos(periodo.viernes);
+    });
+  }
+
+  async function handleCargarSueldos() {
+    if (!periodo) return;
+    startTransition(async () => {
+      const r = await cargarSueldosSemana(periodo.viernes);
+      if (r.error) { show(r.error, 'error'); return; }
+      show('Sueldos de la semana cargados');
       await loadGastos(periodo.viernes);
     });
   }
@@ -262,6 +291,19 @@ export default function GastosPage() {
         </div>
       )}
 
+      {/* Sueldos: aviso si la semana no los tiene */}
+      {resumen && loaded && !resumen.gastos.some((g) => g.categoria === 'sueldos') && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-4 py-3">
+          <p className="text-sm text-text-secondary">
+            Esta semana no tiene sueldos cargados.
+            {baseSueldos ? ` Con la base: ${baseSueldos.puestos.map((p) => `${p.puesto} ${p.horas} h`).join(' · ')} (+${baseSueldos.bono_pct}%).` : ''}
+          </p>
+          <Button size="sm" onClick={handleCargarSueldos} disabled={pending}>
+            Cargar sueldos de la semana
+          </Button>
+        </div>
+      )}
+
       {/* Lista de gastos */}
       {!loaded ? (
         <div className="text-text-muted text-sm py-8 text-center">Cargando gastos...</div>
@@ -311,8 +353,8 @@ export default function GastosPage() {
                     <td className="px-2 py-3">
                       <div className="flex items-center gap-1">
                         <button
-                          onClick={() => setEditingGasto(g)}
-                          title="Editar"
+                          onClick={() => { setEditarSueldoAMano(false); setEditingGasto(g); }}
+                          title={g.categoria === 'sueldos' ? 'Editar horas' : 'Editar'}
                           className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-alt transition-colors"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -347,9 +389,19 @@ export default function GastosPage() {
       <SidePanel
         open={!!editingGasto}
         onClose={() => setEditingGasto(null)}
-        title="Editar gasto"
+        title={editingGasto?.categoria === 'sueldos' && !editarSueldoAMano ? 'Sueldos de la semana' : 'Editar gasto'}
       >
-        {editingGasto && (
+        {editingGasto && editingGasto.categoria === 'sueldos' && !editarSueldoAMano && (editingGasto.detalle || baseSueldos) ? (
+          <FormSueldos
+            key={editingGasto.id}
+            gasto={editingGasto}
+            inicial={editingGasto.detalle || baseSueldos!}
+            pending={pending}
+            onGuardar={handleGuardarSueldos}
+            onEliminar={() => { const id = editingGasto.id; setEditingGasto(null); handleEliminar(id); }}
+            onAMano={() => setEditarSueldoAMano(true)}
+          />
+        ) : editingGasto && (
           <FormGasto
             key={editingGasto.id}
             onSubmit={handleActualizar}
@@ -371,6 +423,102 @@ export default function GastosPage() {
       </SidePanel>
 
       <Toast />
+    </div>
+  );
+}
+
+// ─── Sueldos por horas ─────────────────────────────────────────────────────
+
+function FormSueldos({
+  gasto,
+  inicial,
+  pending,
+  onGuardar,
+  onEliminar,
+  onAMano,
+}: {
+  gasto: GastoOperativo;
+  inicial: DetalleSueldos;
+  pending: boolean;
+  onGuardar: (d: DetalleSueldos, guardarComoBase: boolean) => void;
+  onEliminar: () => void;
+  onAMano: () => void;
+}) {
+  const [puestos, setPuestos] = useState(inicial.puestos.map((p) => ({ ...p })));
+  const [bono, setBono] = useState(inicial.bono_pct);
+  const [comoBase, setComoBase] = useState(false);
+  const factor = 1 + (Number(bono) || 0) / 100;
+  const subtotal = (p: { horas: number; valor_hora: number }) => Math.round((Number(p.horas) || 0) * (Number(p.valor_hora) || 0) * factor);
+  const total = puestos.reduce((a, p) => a + subtotal(p), 0);
+  const cambiar = (i: number, campo: 'puesto' | 'horas' | 'valor_hora', v: string) =>
+    setPuestos((ps) => ps.map((p, j) => (j === i ? { ...p, [campo]: campo === 'puesto' ? v : Number(v.replace(',', '.')) || 0 } : p)));
+
+  return (
+    <div className="space-y-4">
+      {!gasto.detalle && (
+        <p className="rounded-lg bg-warning-bg px-3 py-2 text-xs text-text-secondary">
+          Este gasto se cargó a mano por {formatARS(gasto.monto)}. Si guardás, se reemplaza por el cálculo por horas.
+        </p>
+      )}
+      <div className="space-y-2">
+        {puestos.map((p, i) => (
+          <div key={i} className="rounded-lg border border-border bg-surface-alt p-3">
+            <div className="flex items-center gap-2">
+              <input
+                value={p.puesto}
+                onChange={(e) => cambiar(i, 'puesto', e.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-text-primary focus:outline-none"
+              />
+              <span className="text-sm font-semibold tabular-nums">{formatARS(subtotal(p))}</span>
+              <button onClick={() => setPuestos((ps) => ps.filter((_, j) => j !== i))} title="Quitar puesto" className="p-1 text-text-muted hover:text-negative">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Field label="Horas">
+                <Input type="number" min="0" step="0.5" value={String(p.horas)} onChange={(e) => cambiar(i, 'horas', e.target.value)} />
+              </Field>
+              <Field label="Valor hora">
+                <Input type="number" min="0" step="100" value={String(p.valor_hora)} onChange={(e) => cambiar(i, 'valor_hora', e.target.value)} />
+              </Field>
+            </div>
+          </div>
+        ))}
+        <button
+          onClick={() => setPuestos((ps) => [...ps, { puesto: 'Nuevo puesto', horas: 0, valor_hora: 5000 }])}
+          className="text-xs font-medium text-gold-dark hover:underline"
+        >
+          + Agregar puesto
+        </button>
+      </div>
+      <Field label="Bonificación (%)">
+        <Input type="number" min="0" step="1" value={String(bono)} onChange={(e) => setBono(Number(e.target.value) || 0)} />
+      </Field>
+      <div className="flex items-center justify-between rounded-lg bg-ink px-4 py-3 text-white">
+        <span className="text-sm">Total de la semana</span>
+        <span className="text-lg font-semibold tabular-nums">{formatARS(total)}</span>
+      </div>
+      <label className="flex items-start gap-2 text-sm text-text-secondary">
+        <input type="checkbox" checked={comoBase} onChange={(e) => setComoBase(e.target.checked)} className="mt-0.5 rounded border-border" />
+        Usar estas horas y valores como base para las próximas semanas
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          disabled={pending || !puestos.length || total <= 0}
+          onClick={() => onGuardar({ bono_pct: Number(bono) || 0, puestos }, comoBase)}
+        >
+          Guardar
+        </Button>
+        <Button variant="secondary" disabled={pending} onClick={onEliminar}>
+          <Trash2 className="mr-1 h-4 w-4" /> Eliminar gasto
+        </Button>
+        <button onClick={onAMano} className="ml-auto text-xs text-text-muted hover:text-text-primary hover:underline">
+          Editar monto a mano
+        </button>
+      </div>
+      <p className="text-xs text-text-muted">
+        Cada semana (vie–jue) los sueldos se cargan solos con la base. Si eliminás el de una semana, no vuelve a aparecer.
+      </p>
     </div>
   );
 }
