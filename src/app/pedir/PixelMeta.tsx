@@ -2,7 +2,7 @@
 
 import Script from 'next/script';
 
-// Pixel de Meta (el mismo que la tienda usaba en Pedix). Solo PageView acá;
+// Pixel de Meta (ID en Ajustes de tienda). Solo PageView acá;
 // el resto de los eventos estándar los dispara tracking.ts.
 export default function PixelMeta({ id }: { id: string }) {
   if (!/^\d{6,20}$/.test(id)) return null;

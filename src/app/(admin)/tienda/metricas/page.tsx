@@ -6,6 +6,7 @@ import { MessageCircle } from 'lucide-react';
 import { Card, PageHeader, Skeleton, StatCard } from '@/components/ui';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { obtenerMetricas, type Metricas } from './actions';
+import AnunciosMeta from './AnunciosMeta';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), { ssr: false, loading: () => <Skeleton className="h-80 rounded-2xl" /> });
 
@@ -341,6 +342,9 @@ export default function MetricasTiendaPage() {
               </div>
             </Card>
           </div>
+
+          {/* Anuncios de Meta → pedidos reales */}
+          <AnunciosMeta desde={desde} hasta={hasta} />
 
           {/* Evolución */}
           <Card>

@@ -40,13 +40,19 @@ function guardar(k: string, v: unknown) {
   }
 }
 
-type Origen = { fuente: string; medio: string; campana: string | null };
+type Origen = { fuente: string; medio: string; campana: string | null; conjunto?: string | null; anuncio?: string | null };
 
 function detectarOrigen(): Origen {
   const u = new URL(window.location.href);
   const p = u.searchParams;
   if (p.get('utm_source')) {
-    return { fuente: p.get('utm_source')!, medio: p.get('utm_medium') || 'campaña', campana: p.get('utm_campaign') };
+    return {
+      fuente: p.get('utm_source')!,
+      medio: p.get('utm_medium') || 'campaña',
+      campana: p.get('utm_campaign'),
+      conjunto: p.get('utm_term'),
+      anuncio: p.get('utm_content'),
+    };
   }
   if (p.get('fbclid')) return { fuente: 'facebook/instagram', medio: 'pago o referido', campana: null };
   if (p.get('gclid')) return { fuente: 'google', medio: 'pago', campana: null };
@@ -65,6 +71,13 @@ function detectarOrigen(): Origen {
   return { fuente: host, medio: 'referido', campana: null };
 }
 
+/** Identifica el clic con el que se llegó (anuncio o link etiquetado). */
+function claveClic(): string | null {
+  const p = new URL(window.location.href).searchParams;
+  const partes = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid'].map((k) => p.get(k) || '');
+  return partes.some(Boolean) ? partes.join('|').slice(0, 400) : null;
+}
+
 function dispositivo(): 'celular' | 'computadora' | 'tablet' {
   const ua = navigator.userAgent;
   if (/ipad|tablet/i.test(ua)) return 'tablet';
@@ -78,11 +91,13 @@ function contexto() {
     visitante = idAleatorio();
     guardar('rb_vid', visitante);
   }
-  // Sesión: se renueva tras 30 min sin actividad. El origen se fija al inicio.
+  // Sesión: se renueva tras 30 min sin actividad o si llega desde otro clic
+  // (anuncio o link etiquetado). El origen se fija al inicio.
   const ahora = Date.now();
-  let ses = leer<{ id: string; ts: number; origen: Origen }>('rb_ses');
-  if (!ses || ahora - ses.ts > 30 * 60 * 1000) {
-    ses = { id: idAleatorio(), ts: ahora, origen: detectarOrigen() };
+  let ses = leer<{ id: string; ts: number; origen: Origen; clic?: string | null }>('rb_ses');
+  const clic = claveClic();
+  if (!ses || ahora - ses.ts > 30 * 60 * 1000 || (clic && clic !== ses.clic)) {
+    ses = { id: idAleatorio(), ts: ahora, origen: detectarOrigen(), clic };
   } else {
     ses.ts = ahora;
   }
@@ -111,15 +126,18 @@ export async function medir(tipo: Tipo, extra: Extra = {}) {
       fuente: c.origen.fuente,
       medio: c.origen.medio,
       campana: c.origen.campana,
+      conjunto: c.origen.conjunto ?? null,
+      anuncio: c.origen.anuncio ?? null,
       dispositivo: dispositivo(),
     });
 
     const fbq = window.fbq;
     if (fbq) {
-      if (tipo === 'ver_producto') fbq('track', 'ViewContent', { content_ids: [extra.producto_id], content_name: extra.nombre, currency: 'ARS', value: extra.valor });
-      if (tipo === 'agregar') fbq('track', 'AddToCart', { content_ids: [extra.producto_id], content_name: extra.nombre, currency: 'ARS', value: extra.valor });
+      if (tipo === 'ver_producto') fbq('track', 'ViewContent', { content_type: 'product', content_ids: [extra.producto_id], content_name: extra.nombre, currency: 'ARS', value: extra.valor });
+      if (tipo === 'agregar') fbq('track', 'AddToCart', { content_type: 'product', content_ids: [extra.producto_id], content_name: extra.nombre, currency: 'ARS', value: extra.valor });
       if (tipo === 'checkout') fbq('track', 'InitiateCheckout', { currency: 'ARS', value: extra.valor });
-      if (tipo === 'compra') fbq('track', 'Purchase', { currency: 'ARS', value: extra.valor });
+      // eventID = pedido: Meta no cuenta dos veces la misma compra
+      if (tipo === 'compra') fbq('track', 'Purchase', { currency: 'ARS', value: extra.valor }, { eventID: extra.pedido_id });
     }
 
     if (tipo === 'compra') {

@@ -20,6 +20,8 @@ export type EventoTienda = {
   fuente?: string | null;
   medio?: string | null;
   campana?: string | null;
+  conjunto?: string | null;
+  anuncio?: string | null;
   dispositivo?: string | null;
 };
 
@@ -40,6 +42,8 @@ export async function registrarEventos(eventos: EventoTienda[]): Promise<void> {
       fuente: corto(e.fuente),
       medio: corto(e.medio),
       campana: corto(e.campana, 100),
+      conjunto: corto(e.conjunto, 100),
+      anuncio: corto(e.anuncio, 100),
       dispositivo: e.dispositivo && DISPOSITIVOS.has(e.dispositivo) ? e.dispositivo : null,
     }));
   if (filas.length === 0) return;
