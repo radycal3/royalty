@@ -9,7 +9,7 @@ import Checkout from './Checkout';
 import TarjetaSellos from './TarjetaSellos';
 import { consultarSellos, type SellosPublicos } from './actions';
 import { esRapido, familiaDe, nombreCorto, sugerencias, tamanoDe } from './conversion';
-import { desactivarMedicion, medir } from './tracking';
+import { desactivarMedicion, medir, medirVisita } from './tracking';
 import {
   avisoStock,
   calcularLinea,
@@ -384,7 +384,7 @@ export default function Tienda({
   // Medición del embudo (no en modo mostrador)
   useEffect(() => {
     if (mostrador || prueba) desactivarMedicion();
-    else medir('visita');
+    else medirVisita();
   }, [mostrador, prueba]);
 
   useEffect(() => {

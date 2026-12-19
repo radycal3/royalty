@@ -112,8 +112,45 @@ async function vaciar() {
   if (lote.length) await registrarEventos(lote).catch(() => undefined);
 }
 
+let visitaPendiente = false;
+
+/**
+ * Registra la visita cuando hay una persona mirando: la página está a la vista
+ * 2 segundos o la tocan. Instagram y Facebook a veces abren la página del
+ * anuncio por adelantado, y esas cargas no son visitas.
+ */
+export function medirVisita() {
+  if (desactivado || typeof window === 'undefined' || visitaPendiente) return;
+  visitaPendiente = true;
+  try {
+    contexto(); // fija el origen ahora, con la URL de llegada
+    let espera: ReturnType<typeof setTimeout> | null = null;
+    const gestos = ['pointerdown', 'touchstart', 'keydown'] as const;
+    const contar = () => {
+      if (espera) clearTimeout(espera);
+      document.removeEventListener('visibilitychange', mirar);
+      gestos.forEach((g) => window.removeEventListener(g, contar));
+      if (visitaPendiente) medir('visita');
+    };
+    const mirar = () => {
+      if (espera) clearTimeout(espera);
+      espera = document.visibilityState === 'visible' ? setTimeout(contar, 2000) : null;
+    };
+    document.addEventListener('visibilitychange', mirar);
+    gestos.forEach((g) => window.addEventListener(g, contar, { passive: true }));
+    mirar();
+  } catch {
+    /* nunca romper la tienda por medir */
+  }
+}
+
 export async function medir(tipo: Tipo, extra: Extra = {}) {
   if (desactivado || typeof window === 'undefined') return;
+  // Cualquier acción confirma la visita, y la visita va primero
+  if (visitaPendiente) {
+    visitaPendiente = false;
+    if (tipo !== 'visita') medir('visita');
+  }
   try {
     const c = contexto();
     cola.push({

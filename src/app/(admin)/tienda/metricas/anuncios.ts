@@ -36,6 +36,18 @@ export type PedidoAnuncio = {
 };
 export type ResumenAnuncios = { filas: FilaAnuncio[]; pedidos: PedidoAnuncio[]; ventanaDias: number };
 
+/** Meta a veces manda los nombres codificados dos veces ("venta+directa+%2f"). */
+function nombre(v: unknown): string {
+  let s = String(v || '');
+  if (!s.includes(' ')) s = s.replace(/\+/g, ' ');
+  try {
+    if (/%[0-9a-f]{2}/i.test(s)) s = decodeURIComponent(s);
+  } catch {
+    /* un % suelto en el nombre: queda como vino */
+  }
+  return s.trim().toLowerCase();
+}
+
 async function paginar(armar: (a: number, b: number) => PromiseLike<{ data: any[] | null; error: { message: string } | null }>): Promise<any[]> {
   const out: any[] = [];
   for (let i = 0; i < 200; i++) {
@@ -89,7 +101,7 @@ export async function obtenerAnuncios(desde: string, hasta: string): Promise<Res
     const medio = String(e.medio || '');
     const sinEtiqueta = medio === SIN_ETIQUETA;
     if (PAGO.test(medio) || sinEtiqueta) {
-      const clave = sinEtiqueta ? SIN_ETIQUETA : JSON.stringify([e.campana || '', e.conjunto || '', e.anuncio || '']);
+      const clave = sinEtiqueta ? SIN_ETIQUETA : JSON.stringify([nombre(e.campana), nombre(e.conjunto), nombre(e.anuncio)]);
       const previo = toque.get(e.visitante);
       // Un clic sin etiqueta no le saca la venta a un anuncio identificado
       const previoVigente = previo && ts - previo.ts <= ventanaMs && previo.clave !== SIN_ETIQUETA;
@@ -97,9 +109,9 @@ export async function obtenerAnuncios(desde: string, hasta: string): Promise<Res
       if ((e.tipo === 'visita' || !previo) && !(sinEtiqueta && previoVigente)) toque.set(e.visitante, { clave, ts });
       if (!grupos.has(clave))
         grupos.set(clave, {
-          campana: sinEtiqueta ? '' : e.campana || '',
-          conjunto: sinEtiqueta ? '' : e.conjunto || '',
-          anuncio: sinEtiqueta ? '' : e.anuncio || '',
+          campana: sinEtiqueta ? '' : nombre(e.campana),
+          conjunto: sinEtiqueta ? '' : nombre(e.conjunto),
+          anuncio: sinEtiqueta ? '' : nombre(e.anuncio),
           sinEtiqueta,
           vis: new Set(),
           agr: new Set(),
