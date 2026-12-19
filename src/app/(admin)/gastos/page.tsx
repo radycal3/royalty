@@ -49,7 +49,9 @@ import {
   obtenerGastoPublicidadExistente,
   importarMetaAds,
   eliminarMetaAdsPeriodo,
+  sugerirDestinos,
 } from './actions-meta-ads';
+import DestinosCampanas, { campanasDe, type MapaDestinos } from '@/components/gastos/DestinosCampanas';
 import { parseMetaAdsCsv, type MetaAdsParseResult } from '@/lib/utils/meta-ads-parser';
 
 // ─── Constantes ────────────────────────────────────────────────────────────
@@ -662,6 +664,7 @@ function FormImportarMetaAds({
   const [tipoCambio, setTipoCambio] = useState('');
   const [paso, setPaso] = useState<1 | 2>(1);
   const [tipoAudienciaMap, setTipoAudienciaMap] = useState<Record<string, 'caliente' | 'fría'>>({});
+  const [destinos, setDestinos] = useState<MapaDestinos>({});
   const [pending, setPending] = useState(false);
   const { show, Toast } = useToast();
 
@@ -684,6 +687,7 @@ function FormImportarMetaAds({
     setParsed(null);
     setPaso(1);
     setTipoAudienciaMap({});
+    setDestinos({});
     setNombreArchivo(file.name);
 
     const reader = new FileReader();
@@ -691,6 +695,9 @@ function FormImportarMetaAds({
       try {
         const resultado = parseMetaAdsCsv(String(reader.result));
         setParsed(resultado);
+        sugerirDestinos(campanasDe(resultado.filas))
+          .then((s) => setDestinos((d) => ({ ...s, ...d })))
+          .catch(() => undefined);
       } catch (err) {
         setParseError(err instanceof Error ? err.message : 'No se pudo leer el archivo');
       }
@@ -703,7 +710,7 @@ function FormImportarMetaAds({
   const gastoArs = parsed && tipoCambioNum > 0 ? Math.round(parsed.gastoUsd * tipoCambioNum * 100) / 100 : null;
 
   const todasClasificadas = parsed
-    ? parsed.conjuntosDetectados.every((c) => tipoAudienciaMap[c] !== undefined)
+    ? parsed.conjuntosDetectados.every((c) => tipoAudienciaMap[c] !== undefined) && campanasDe(parsed.filas).every((c) => destinos[c])
     : false;
 
   async function handleConfirmar() {
@@ -720,6 +727,7 @@ function FormImportarMetaAds({
       resultados: parsed.resultados,
       nombreArchivo,
       tipoAudienciaMap,
+      destinoMap: destinos,
       filas: parsed.filas,
     });
     setPending(false);
@@ -823,7 +831,7 @@ function FormImportarMetaAds({
             disabled={!parsed || !tipoCambioNum || tipoCambioNum <= 0}
             className="w-full"
           >
-            Continuar — clasificar audiencias
+            Continuar — clasificar campañas
           </Button>
         </>
       )}
@@ -845,6 +853,7 @@ function FormImportarMetaAds({
             </p>
           ) : (
             <div className="space-y-3">
+              <DestinosCampanas filas={parsed.filas} valor={destinos} onChange={setDestinos} />
               <p className="text-sm font-medium text-text-primary">
                 Tipo de audiencia por conjunto de anuncios:
               </p>
@@ -882,7 +891,7 @@ function FormImportarMetaAds({
 
           {parsed.conjuntosDetectados.length > 0 && !todasClasificadas && (
             <p className="text-xs text-text-muted">
-              Clasificá todos los conjuntos para continuar.
+              Clasificá todas las campañas y los conjuntos para continuar.
             </p>
           )}
 

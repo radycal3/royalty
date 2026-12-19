@@ -18,6 +18,7 @@ import { importarMetaAds } from '../gastos/actions-meta-ads';
 import { obtenerKpisRango, obtenerRankingProductos, obtenerGastosDesglose } from '../dashboard/actions';
 import { cerrarPeriodo, validarCierre } from '../evolucion/actions';
 import type { MetaAdsSemana } from '@/lib/utils/meta-ads-parser';
+import type { DestinoCampana } from '@/lib/tienda/canales';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -298,6 +299,7 @@ export async function importarMetaAdsLote(input: {
   semanas: MetaSemanaLote[];
   nombreArchivo: string | null;
   tipoAudienciaMap: Record<string, 'caliente' | 'fría'>;
+  destinoMap: Record<string, DestinoCampana>;
 }): Promise<{ resultados: { viernes: string; ok: boolean; mensaje: string }[] }> {
   await exigirAdmin();
   const admin = createAdminClient();
@@ -326,6 +328,7 @@ export async function importarMetaAdsLote(input: {
       resultados: semana.parse.resultados,
       nombreArchivo: input.nombreArchivo,
       tipoAudienciaMap: input.tipoAudienciaMap,
+      destinoMap: input.destinoMap,
       filas: semana.parse.filas,
     });
     resultados.push(

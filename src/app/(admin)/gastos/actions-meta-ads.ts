@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { MetaAdsFilaDetalle } from '@/lib/utils/meta-ads-parser';
+import { adivinarDestino, claveCampana, type DestinoCampana } from '@/lib/tienda/canales';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -131,6 +132,27 @@ export async function obtenerDetalleMetaAds(periodoDesde: string): Promise<MetaA
   }));
 }
 
+// Destino sugerido para cada campaña: el de la última importación o, si es
+// nueva, el que se deduce del nombre. El usuario siempre lo puede cambiar.
+export async function sugerirDestinos(claves: string[]): Promise<Record<string, DestinoCampana>> {
+  const supabase = await createClient();
+  const { data: user } = await supabase.auth.getUser();
+  if (!user.user) throw new Error('No autenticado');
+  const { data } = await supabase
+    .from('meta_ads_detalle')
+    .select('nombre_campana, nombre_conjunto, destino')
+    .not('destino', 'is', null)
+    .order('periodo_desde', { ascending: false })
+    .limit(500);
+  const out: Record<string, DestinoCampana> = {};
+  for (const c of claves) {
+    const previo = (data || []).find((d) => claveCampana({ nombreCampana: d.nombre_campana || '', nombreConjunto: d.nombre_conjunto }) === c);
+    const destino = (previo?.destino as DestinoCampana | undefined) ?? adivinarDestino(c);
+    if (destino) out[c] = destino;
+  }
+  return out;
+}
+
 // ─── Importar / reemplazar ──────────────────────────────────────────────────
 // Borra cualquier gasto categoria='publicidad' ya cargado en el rango y lo
 // reemplaza por el total de Meta Ads convertido a ARS. También reemplaza el
@@ -147,6 +169,7 @@ export async function importarMetaAds(input: {
   resultados: number | null;
   nombreArchivo: string | null;
   tipoAudienciaMap: Record<string, 'caliente' | 'fría'>;
+  destinoMap: Record<string, DestinoCampana>;
   filas: MetaAdsFilaDetalle[];
 }): Promise<{ error: string } | { success: true; gastoArs: number }> {
   const supabase = await createClient();
@@ -224,6 +247,7 @@ export async function importarMetaAds(input: {
       nombre_conjunto:         f.nombreConjunto,
       nombre_anuncio:          f.nombreAnuncio  || null,
       tipo_audiencia:          input.tipoAudienciaMap[f.nombreConjunto],
+      destino:                 input.destinoMap[claveCampana(f)] ?? null,
       gasto_usd:               f.gastoUsd,
       gasto_ars:               Math.round(f.gastoUsd * input.tipoCambio * 100) / 100,
       alcance:                 f.alcance,

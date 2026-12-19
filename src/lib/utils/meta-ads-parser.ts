@@ -196,7 +196,9 @@ export function parseMetaAdsCsv(texto: string): MetaAdsParseResult {
 
     // Guardar detalle solo si la fila tiene actividad real
     if (gastoFila > 0 || (convFila !== null && convFila > 0)) {
-      const nombreConjunto = idxConjunto !== -1 ? (fila[idxConjunto] || '').trim() : '';
+      // Export a nivel campaña (sin columna de conjunto): se usa la campaña
+      const nombreConjunto =
+        idxConjunto !== -1 ? (fila[idxConjunto] || '').trim() : idxCampana !== -1 ? (fila[idxCampana] || '').trim() : '';
       if (!nombreConjunto) continue;
 
       filas.push({

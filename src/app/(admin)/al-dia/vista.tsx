@@ -18,6 +18,8 @@ import {
 import { Badge, Button, Card, EmptyState, Modal, PageHeader, Skeleton, StatCard, useToast } from '@/components/ui';
 import { formatARS, formatPercent } from '@/lib/utils/format';
 import { buildRangoSemana } from '@/lib/dashboard/rangos';
+import DestinosCampanas, { campanasDe, type MapaDestinos } from '@/components/gastos/DestinosCampanas';
+import { sugerirDestinos } from '../gastos/actions-meta-ads';
 import { parseMetaAdsCsvPorSemana, type MetaAdsSemana } from '@/lib/utils/meta-ads-parser';
 import {
   guardarGastosLote,
@@ -559,6 +561,7 @@ function MetaAdsLote({
   const [incluir, setIncluir] = useState<Record<string, boolean>>({});
   const [tc, setTc] = useState<Record<string, string>>({});
   const [audiencias, setAudiencias] = useState<Record<string, 'caliente' | 'fría'>>({});
+  const [destinos, setDestinos] = useState<MapaDestinos>({});
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
   const [importando, setImportando] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -590,6 +593,10 @@ function MetaAdsLote({
         setIncluir(inc);
         setTc(t);
         setAudiencias(aud);
+        setDestinos({});
+        sugerirDestinos(campanasDe(r.flatMap((s) => s.parse.filas)))
+          .then((s) => setDestinos((d) => ({ ...s, ...d })))
+          .catch(() => undefined);
         setArchivo(file.name);
       } catch (e) {
         setSemanas(null);
@@ -601,6 +608,8 @@ function MetaAdsLote({
 
   const seleccionadas = (semanas || []).filter((s) => incluir[s.viernes] && !estado.get(s.viernes)?.cerrada);
   const conjuntos = Array.from(new Set(seleccionadas.flatMap((s) => s.parse.conjuntosDetectados)));
+  const filas = seleccionadas.flatMap((s) => s.parse.filas);
+  const faltanDestinos = campanasDe(filas).filter((c) => !destinos[c]);
   const faltanAudiencias = conjuntos.filter((c) => !audiencias[c]);
   const tcInvalido = seleccionadas.some((s) => !(parseFloat(tc[s.viernes]) > 0));
   const totalArs = seleccionadas.reduce((a, s) => a + s.parse.gastoUsd * (parseFloat(tc[s.viernes]) || 0), 0);
@@ -616,6 +625,7 @@ function MetaAdsLote({
         semanas: seleccionadas.map((s) => ({ semana: s, tipoCambio: parseFloat(tc[s.viernes]) })),
         nombreArchivo: archivo,
         tipoAudienciaMap: audiencias,
+        destinoMap: destinos,
       });
       const ok = resultados.filter((r) => r.ok).length;
       const fallas = resultados.filter((r) => !r.ok);
@@ -761,6 +771,8 @@ function MetaAdsLote({
               {tablero.tipoCambioSugerido && <span>(precargado con el último que usaste)</span>}
             </div>
 
+            <DestinosCampanas filas={filas} valor={destinos} onChange={setDestinos} />
+
             {conjuntos.length > 0 && (
               <div className="rounded-xl border border-border bg-surface-alt p-4">
                 <p className="text-sm font-semibold text-text-primary">Tipo de audiencia por conjunto</p>
@@ -798,12 +810,13 @@ function MetaAdsLote({
                   </>
                 )}
                 {faltanAudiencias.length > 0 && <span className="text-warning"> · faltan {faltanAudiencias.length} audiencias</span>}
+                {faltanDestinos.length > 0 && <span className="text-warning"> · faltan {faltanDestinos.length} campañas</span>}
               </p>
               <Button
                 variant="gold"
                 onClick={importar}
                 loading={importando}
-                disabled={seleccionadas.length === 0 || tcInvalido || faltanAudiencias.length > 0}
+                disabled={seleccionadas.length === 0 || tcInvalido || faltanAudiencias.length > 0 || faltanDestinos.length > 0}
               >
                 Importar {seleccionadas.length > 0 ? seleccionadas.length : ''} semana{seleccionadas.length !== 1 ? 's' : ''}
               </Button>

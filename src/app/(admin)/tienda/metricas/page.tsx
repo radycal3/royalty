@@ -6,7 +6,7 @@ import { MessageCircle } from 'lucide-react';
 import { Card, PageHeader, Skeleton, StatCard } from '@/components/ui';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { obtenerMetricas, type Metricas } from './actions';
-import AnunciosMeta from './AnunciosMeta';
+import VentasPorCanal from './VentasPorCanal';
 
 const Mapa = dynamic(() => import('@/components/tienda/Mapa'), { ssr: false, loading: () => <Skeleton className="h-80 rounded-2xl" /> });
 
@@ -22,6 +22,7 @@ function menos(f: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 const RANGOS = [
+  { key: '1', label: 'Hoy', dias: 1 },
   { key: '7', label: '7 días', dias: 7 },
   { key: '30', label: '30 días', dias: 30 },
   { key: '90', label: '90 días', dias: 90 },
@@ -317,34 +318,22 @@ export default function MetricasTiendaPage() {
             </Card>
           )}
 
-          {/* Embudo + fuentes */}
+          {/* Pedidos reales por canal */}
+          <VentasPorCanal desde={desde} hasta={hasta} />
+
+          {/* Embudo + dispositivo */}
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
               <Titulo sub="Cuántas visitas llegan a cada paso. Donde más se cae, ahí hay que mejorar.">Embudo de compra</Titulo>
               <Embudo pasos={m.embudo} />
             </Card>
             <Card>
-              <Titulo sub="Visitas por origen y cuántas terminan en compra.">De dónde llegan</Titulo>
-              <Tabla
-                cabeceras={['Origen', 'Visitas', 'Compras', 'Conv.', 'Ventas']}
-                alinear={['l', 'r', 'r', 'r', 'r']}
-                filas={m.fuentes.slice(0, 10).map((f) => [
-                  <span key="f" className="capitalize">{f.fuente}</span>,
-                  f.sesiones,
-                  f.compras,
-                  `${pct(f.compras, f.sesiones)}%`,
-                  formatPesos(f.ventas),
-                ])}
-              />
-              <div className="mt-5">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-text-muted">Dispositivo</p>
+              <Titulo sub="Visitas según el dispositivo y cuántas terminan en compra.">Desde qué dispositivo</Titulo>
+              <div>
                 <Barras filas={m.dispositivos.map((d) => ({ etiqueta: d.dispositivo, valor: d.sesiones, detalle: `${d.sesiones} visitas · ${pct(d.compras, d.sesiones)}% conv.` }))} />
               </div>
             </Card>
           </div>
-
-          {/* Anuncios de Meta → pedidos reales */}
-          <AnunciosMeta desde={desde} hasta={hasta} />
 
           {/* Evolución */}
           <Card>
