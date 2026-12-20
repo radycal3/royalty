@@ -7,7 +7,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { CANALES, clasificarCanal, type CanalKey } from '@/lib/tienda/canales';
+import { CANALES, MEDIDO_DESDE, clasificarCanal, type CanalKey } from '@/lib/tienda/canales';
 
 const VENTANA_DIAS = 7;
 const DIA = 86400_000;
@@ -26,6 +26,8 @@ export type FilaCanal = {
   ventas: number;
   nuevos: number;
   gastoArs: number | null;
+  gastoUsd: number | null;
+  pedidosConGasto: number; // pedidos de las semanas con gasto importado
   costoArs: number | null;
   costoUsd: number | null;
 };
@@ -120,7 +122,7 @@ export async function obtenerCanales(desde: string, hasta: string): Promise<Resu
         .from('meta_ads_detalle')
         .select('periodo_desde, destino, nombre_conjunto, nombre_anuncio, gasto_ars, gasto_usd')
         .in('destino', ['web', 'whatsapp'])
-        .gte('periodo_desde', desde)
+        .gte('periodo_desde', desde > MEDIDO_DESDE ? desde : MEDIDO_DESDE)
         .lte('periodo_desde', sumarDias(hasta, -2))
         .order('id')
         .range(a, b)
@@ -256,6 +258,8 @@ export async function obtenerCanales(desde: string, hasta: string): Promise<Resu
       ventas: validos.reduce((a, v) => a + v.total, 0),
       nuevos: validos.filter((v) => v.nuevo).length,
       gastoArs: gasto.length ? ars : null,
+      gastoUsd: gasto.length ? usd : null,
+      pedidosConGasto: conGasto,
       costoArs: gasto.length && conGasto ? ars / conGasto : null,
       costoUsd: gasto.length && conGasto ? usd / conGasto : null,
     };

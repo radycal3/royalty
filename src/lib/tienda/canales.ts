@@ -3,19 +3,24 @@
 
 export type CanalKey = 'meta-web' | 'wa-anuncio' | 'wa-masivo' | 'ig-bio' | 'ig-historias' | 'ig-wa' | 'wa-sin' | 'redes-sin' | 'otros' | 'directo' | 'mano';
 
-export const CANALES: Record<CanalKey, { nombre: string; etiquetado: boolean }> = {
-  'meta-web': { nombre: 'Anuncios de venta directa', etiquetado: true },
-  'wa-anuncio': { nombre: 'WhatsApp · anuncios de mensajes', etiquetado: true },
-  'wa-masivo': { nombre: 'WhatsApp · mensajes masivos', etiquetado: true },
-  'ig-bio': { nombre: 'Instagram · link de la biografía', etiquetado: true },
-  'ig-historias': { nombre: 'Instagram · historias', etiquetado: true },
-  'ig-wa': { nombre: 'Instagram · biografía → WhatsApp', etiquetado: true },
-  'wa-sin': { nombre: 'WhatsApp sin etiqueta (probable)', etiquetado: false },
-  'redes-sin': { nombre: 'Facebook/Instagram sin etiqueta', etiquetado: false },
-  otros: { nombre: 'Otros sitios', etiquetado: false },
-  directo: { nombre: 'Entraron directo', etiquetado: false },
-  mano: { nombre: 'Cargados a mano en el panel', etiquetado: false },
+export type GrupoCanal = 'pago' | 'propio' | 'sin';
+
+export const CANALES: Record<CanalKey, { nombre: string; ayuda: string; grupo: GrupoCanal; etiquetado: boolean }> = {
+  'meta-web': { nombre: 'Anuncios de venta directa', ayuda: 'Tocaron un anuncio que lleva a la tienda', grupo: 'pago', etiquetado: true },
+  'wa-anuncio': { nombre: 'Anuncios de WhatsApp', ayuda: 'Escribieron por un anuncio y entraron con tu link', grupo: 'pago', etiquetado: true },
+  'wa-masivo': { nombre: 'Mensajes masivos', ayuda: 'Entraron desde un envío masivo de WhatsApp', grupo: 'propio', etiquetado: true },
+  'ig-bio': { nombre: 'Biografía de Instagram', ayuda: 'Tocaron el link de la tienda en tu perfil', grupo: 'propio', etiquetado: true },
+  'ig-historias': { nombre: 'Historias de Instagram', ayuda: 'Tocaron el sticker de una historia', grupo: 'propio', etiquetado: true },
+  'ig-wa': { nombre: 'De Instagram a WhatsApp', ayuda: 'Escribieron "Vengo de Instagram" y entraron con tu link', grupo: 'propio', etiquetado: true },
+  'wa-sin': { nombre: 'WhatsApp, sin saber cuál', ayuda: 'Llegaron desde un chat con un link común', grupo: 'sin', etiquetado: false },
+  'redes-sin': { nombre: 'Facebook o Instagram, sin saber de dónde', ayuda: 'Llegaron desde las redes con un link común', grupo: 'sin', etiquetado: false },
+  otros: { nombre: 'Otros sitios', ayuda: 'Llegaron desde otra página, como Google', grupo: 'sin', etiquetado: false },
+  directo: { nombre: 'Entraron directo', ayuda: 'Escribieron la dirección o ya la tenían guardada', grupo: 'sin', etiquetado: false },
+  mano: { nombre: 'Cargados a mano', ayuda: 'Los cargaron ustedes desde el panel', grupo: 'sin', etiquetado: false },
 };
+
+/** Primera semana con las ventas medidas por anuncio: el gasto anterior no se puede comparar. */
+export const MEDIDO_DESDE = '2026-12-18';
 
 const PAGO = /^(paid|paid_social|paidsocial|cpc|ads|anuncio|pago)$/;
 
