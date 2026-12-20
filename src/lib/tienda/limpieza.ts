@@ -60,3 +60,48 @@ export async function cancelarNuevosVencidos(admin: SupabaseClient): Promise<num
     return 0;
   }
 }
+
+// ─── Cierre de la noche ──────────────────────────────────────────────────────
+// A las 2 am, los pedidos aceptados que nadie cerró (en preparación, listos o en
+// camino) se dan por entregados: si algo salió mal, el tomador ya los canceló.
+// Los "nuevos" sin aceptar no entran: siguen la regla de las 24 h.
+// Lo dispara el cron de Vercel y, por las dudas, también el panel.
+
+/** Últimas 2 am (hora argentina) que ya pasaron. */
+export function ultimoCierre(ahora = Date.now()): Date {
+  const H = 3600_000;
+  return new Date(Math.floor((ahora - 5 * H) / (24 * H)) * 24 * H + 5 * H); // 2 am AR = 5 am UTC
+}
+
+/** 2 am del día siguiente a una noche: después de eso, la hora de entrega no es real. */
+export function cierreDeNoche(fechaOperativa: string): number {
+  return new Date(`${fechaOperativa}T05:00:00Z`).getTime() + 24 * 3600_000;
+}
+
+export const DETALLE_AUTO_ENTREGADO = 'Entregado automático: quedó abierto hasta las 2 am';
+let ultimaEntrega = 0;
+
+export async function entregarPendientes(admin: SupabaseClient, forzar = false): Promise<number> {
+  if (!forzar && Date.now() - ultimaEntrega < 60_000) return 0;
+  ultimaEntrega = Date.now();
+  try {
+    const { data } = await admin
+      .from('tienda_pedidos')
+      .select('id')
+      .in('estado', ['preparando', 'listo', 'en_camino'])
+      .eq('es_prueba', false)
+      .lt('created_at', ultimoCierre().toISOString())
+      .order('created_at')
+      .limit(100);
+    if (!data?.length) return 0;
+    const { cambiarEstadoPedido } = await import('./pedidos-core');
+    let n = 0;
+    for (const p of data) {
+      const r = await cambiarEstadoPedido(admin, p.id, 'entregado', { detalle: DETALLE_AUTO_ENTREGADO, automatico: true });
+      if (r.ok) n++;
+    }
+    return n;
+  } catch {
+    return 0;
+  }
+}

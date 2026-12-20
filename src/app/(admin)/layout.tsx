@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { asegurarConsumoEquipo } from '@/lib/consumo/equipo'
 import { asegurarSueldosSemanales } from '@/lib/gastos/sueldos'
-import { cancelarNuevosVencidos } from '@/lib/tienda/limpieza'
+import { cancelarNuevosVencidos, entregarPendientes } from '@/lib/tienda/limpieza'
 
 // El rol decide qué ve el menú (el tomador de pedidos ve solo su parte).
 // El acceso real lo controlan el middleware y cada server action.
@@ -33,6 +33,8 @@ export default async function AdminLayout({
   if (rol === 'admin') await asegurarSueldosSemanales(createAdminClient())
   // Pedidos de la tienda que nadie aceptó en 24 h → cancelados solos
   if (rol) await cancelarNuevosVencidos(createAdminClient())
+  // Pedidos aceptados que quedaron abiertos después de las 2 am → entregados
+  if (rol) await entregarPendientes(createAdminClient())
   return (
     <div className="min-h-screen bg-grain">
       <Sidebar rol={rol} />

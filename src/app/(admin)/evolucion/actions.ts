@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { programarMesaSemanal } from '@/lib/mesa/semanal';
 import type { Rango } from '@/lib/dashboard/rangos';
 import type { KpisPeriodo, ProductoRanking, GastoDesglose } from '../dashboard/actions';
@@ -133,6 +134,22 @@ export async function cerrarPeriodo(
 
   if (rango.tipo !== 'semana') {
     return { ok: false, mensaje: 'Solo se pueden cerrar períodos de tipo semana.' };
+  }
+
+  // Un pedido sin terminar suma recién al entregarse: cerrar ahora dejaría corto el beneficio
+  const { data: abiertos } = await createAdminClient()
+    .from('tienda_pedidos')
+    .select('numero')
+    .in('estado', ['preparando', 'listo', 'en_camino'])
+    .eq('es_prueba', false)
+    .gte('fecha_operativa', rango.desde)
+    .lte('fecha_operativa', rango.hasta)
+    .order('numero');
+  if (abiertos?.length) {
+    return {
+      ok: false,
+      mensaje: `Hay pedidos sin terminar (${abiertos.map((p) => `#${p.numero}`).join(', ')}). Marcalos como entregados o cancelados, o cerrá después de las 2 am.`,
+    };
   }
 
   const { data: periodoInsertado, error } = await supabase

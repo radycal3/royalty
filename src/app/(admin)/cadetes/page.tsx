@@ -102,7 +102,7 @@ function calcularCelda(fila: FilaCadete, idx: number, viajes: number | null, con
   return {
     pago: Math.max(base, porViajes),
     empresa,
-    royals: umbral && umbral > 0 ? Math.floor(viajes / umbral) : 0,
+    royals: umbral && umbral > 0 && viajes >= umbral ? 1 : 0, // máximo 1 por noche
     alMinimo: porViajes < base,
   };
 }

@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { cambiarEstadoPedido, crearPedidoTienda, volcarAlSistema } from '@/lib/tienda/pedidos-core';
 import { cargarCatalogo, cargarConfig } from '@/lib/tienda/datos';
-import { MOTIVO_AUTO_CANCELADO, cancelarNuevosVencidos, limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
+import { MOTIVO_AUTO_CANCELADO, cancelarNuevosVencidos, entregarPendientes, limpiarPruebasVencidas } from '@/lib/tienda/limpieza';
 import { calcularLinea, fechaOperativa, formatPesos, normalizarTelefono, telefonoValido } from '@/lib/tienda/calculo';
 import { cobraElCadete, quitarCobro, registrarCobro, sincronizarCobros, turnoAbierto } from '@/lib/tienda/caja';
 import { armarViaje, paradasDelCadete, reordenarPendientes, type ParadaViaje } from '@/lib/tienda/viajes';
@@ -176,6 +176,7 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
   await sincronizarCobros(admin).catch(() => undefined);
   await limpiarPruebasVencidas(admin);
   await cancelarNuevosVencidos(admin);
+  await entregarPendientes(admin);
   const [delDia, abiertos, cadetesRes, config] = await Promise.all([
     admin.from('tienda_pedidos').select(select).eq('fecha_operativa', noche).order('created_at'),
     // Pedidos de noches anteriores que quedaron sin terminar (solo al mirar hoy)
@@ -378,6 +379,25 @@ export async function obtenerTablero(fecha?: string): Promise<Tablero> {
   };
 
   return { fecha: noche, hoy, pedidos, cadetes, resumen, local: { lat: config.lat, lng: config.lng }, nombreTienda: config.nombre, requiereConfirmacion: config.requiere_confirmacion, esAdmin: yo.rol === 'admin' };
+}
+
+/** Pedidos (sin cancelados) por noche de un mes "AAAA-MM", para el calendario. */
+export async function pedidosPorNoche(mes: string): Promise<Record<string, number>> {
+  await usuarioPanel();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return {};
+  const [a, m] = mes.split('-').map(Number);
+  const siguiente = new Date(Date.UTC(a, m, 1)).toISOString().slice(0, 10);
+  const { data } = await createAdminClient()
+    .from('tienda_pedidos')
+    .select('fecha_operativa')
+    .gte('fecha_operativa', `${mes}-01`)
+    .lt('fecha_operativa', siguiente)
+    .neq('estado', 'cancelado')
+    .eq('es_prueba', false)
+    .limit(1000);
+  const out: Record<string, number> = {};
+  for (const p of data || []) out[p.fecha_operativa] = (out[p.fecha_operativa] || 0) + 1;
+  return out;
 }
 
 // ─── Acciones ──────────────────────────────────────────────────────────────

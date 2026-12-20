@@ -373,7 +373,7 @@ export async function cambiarEstadoPedido(
   admin: SupabaseClient,
   pedidoId: string,
   nuevo: EstadoPedido,
-  extra: { motivo?: string; detalle?: string; cadeteId?: string | null; canceladoPor?: string; cuentaViaje?: boolean } = {}
+  extra: { motivo?: string; detalle?: string; cadeteId?: string | null; canceladoPor?: string; cuentaViaje?: boolean; /** cierre de las 2 am: puede saltear etapas */ automatico?: boolean } = {}
 ): Promise<{ ok: true } | { ok: false; mensaje: string }> {
   const { data: p } = await admin
     .from('tienda_pedidos')
@@ -383,7 +383,8 @@ export async function cambiarEstadoPedido(
   if (!p) return { ok: false, mensaje: 'Pedido no encontrado' };
   const actual = p.estado as EstadoPedido;
   if (actual === nuevo) return { ok: true };
-  if (!TRANSICIONES[actual].includes(nuevo)) return { ok: false, mensaje: `No se puede pasar de "${actual}" a "${nuevo}"` };
+  const salteaEtapas = !!extra.automatico && nuevo === 'entregado' && actual === 'preparando';
+  if (!salteaEtapas && !TRANSICIONES[actual].includes(nuevo)) return { ok: false, mensaje: `No se puede pasar de "${actual}" a "${nuevo}"` };
   if (nuevo === 'en_camino' && p.tipo_entrega !== 'delivery') return { ok: false, mensaje: 'Un pedido para retirar no sale con cadete' };
   if (nuevo === 'en_camino' && !(extra.cadeteId ?? p.cadete_id) && !p.uber) return { ok: false, mensaje: 'Asigná un cadete antes de despacharlo' };
   if (nuevo === 'cancelado' && !(extra.motivo || '').trim()) return { ok: false, mensaje: 'Indicá el motivo de la cancelación' };
@@ -406,8 +407,13 @@ export async function cambiarEstadoPedido(
     cambios.cuenta_viaje = !!extra.cuentaViaje && !!p.cadete_id && p.tipo_entrega === 'delivery';
   }
 
-  const { error } = await admin.from('tienda_pedidos').update(cambios).eq('id', pedidoId).eq('estado', actual);
+  const { data: tocadas, error } = await admin.from('tienda_pedidos').update(cambios).eq('id', pedidoId).eq('estado', actual).select('id');
   if (error) return { ok: false, mensaje: error.message };
+  if (!tocadas?.length) {
+    // Otro proceso lo movió en el medio: no se repiten los efectos (venta, viajes, stock)
+    const { data: ahoraEsta } = await admin.from('tienda_pedidos').select('estado').eq('id', pedidoId).maybeSingle();
+    return ahoraEsta?.estado === nuevo ? { ok: true } : { ok: false, mensaje: 'El pedido cambió de estado recién. Probá de nuevo.' };
+  }
   await admin.from('tienda_pedido_eventos').insert({ pedido_id: pedidoId, estado: nuevo, detalle: extra.detalle || extra.motivo || null });
 
   // Cancelado: vuelve el stock controlado que se había reservado (si ya se

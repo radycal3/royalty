@@ -6,6 +6,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { cierreDeNoche } from '@/lib/tienda/limpieza';
 
 async function exigirAdmin() {
   const supabase = await createClient();
@@ -272,12 +273,14 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
   // ── Operación
   const entregados = validos.filter((p) => p.estado === 'entregado');
   const delivery = entregados.filter((p) => p.tipo_entrega === 'delivery');
+  // Cerrado después de las 2 am (solo o a mano): esa hora no es la de la entrega real
+  const entregaReal = (p: any): string | null => (p.entregado_at && new Date(p.entregado_at).getTime() < cierreDeNoche(p.fecha_operativa) ? p.entregado_at : null);
   const tiempos = {
     aceptar: prom(validos.map((p) => minutos(p.created_at, p.aceptado_at))),
     cocina: prom(validos.map((p) => minutos(p.aceptado_at, p.listo_at))),
     esperaDespacho: prom(delivery.map((p) => minutos(p.listo_at, p.salio_at))),
-    viaje: prom(delivery.map((p) => minutos(p.salio_at, p.entregado_at))),
-    total: prom(delivery.map((p) => minutos(p.created_at, p.entregado_at))),
+    viaje: prom(delivery.map((p) => minutos(p.salio_at, entregaReal(p)))),
+    total: prom(delivery.map((p) => minutos(p.created_at, entregaReal(p)))),
     retiroListo: prom(entregados.filter((p) => p.tipo_entrega === 'retiro').map((p) => minutos(p.created_at, p.listo_at))),
   };
   const cadMap = new Map<string, { nombre: string; entregas: number; viajes: number; tiempos: (number | null)[] }>();
@@ -285,7 +288,7 @@ export async function obtenerMetricas(desde: string, hasta: string): Promise<Met
     const v = cadMap.get(p.cadete_id) ?? { nombre: p.equipo?.nombre || 'Cadete', entregas: 0, viajes: 0, tiempos: [] as (number | null)[] };
     v.entregas++;
     v.viajes += Number(p.viajes || 0);
-    v.tiempos.push(minutos(p.salio_at, p.entregado_at));
+    v.tiempos.push(minutos(p.salio_at, entregaReal(p)));
     cadMap.set(p.cadete_id, v);
   }
   const canc = new Map<string, number>();

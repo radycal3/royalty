@@ -12,6 +12,7 @@ import {
   GripVertical,
   Bike,
   Check,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -36,6 +37,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import Calendario from '@/components/ui/Calendario';
 import { Badge, Button, Modal, PageHeader, SidePanel, Skeleton, useToast } from '@/components/ui';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
 import { ESTADOS_LABEL, type EstadoPedido } from '@/lib/tienda/tipos';
@@ -53,6 +55,7 @@ import {
   moverPedidos,
   recibirEfectivoCadete,
   obtenerTablero,
+  pedidosPorNoche,
   reintentarVolcado,
   type CadeteActivo,
   type PedidoTablero,
@@ -574,10 +577,25 @@ export default function CentroPedidosPage() {
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <div className="min-w-[124px] px-1 text-center">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">{esHoy ? 'Esta noche' : 'Noche'}</p>
-                <p className="text-sm font-semibold capitalize text-text-primary">{tablero ? labelNoche(tablero.fecha) : '—'}</p>
-              </div>
+              {tablero ? (
+                <Calendario
+                  modo="dia"
+                  desde={tablero.fecha}
+                  hasta={tablero.fecha}
+                  max={tablero.hoy}
+                  contar={pedidosPorNoche}
+                  onElegir={(f) => setFecha(f === tablero.hoy ? null : f)}
+                  className="flex min-w-[150px] items-center justify-center gap-2 rounded-xl px-2 py-1 hover:bg-surface-alt"
+                >
+                  <CalendarDays className="h-4 w-4 text-gold-dark" />
+                  <span className="text-left">
+                    <span className="block text-xs text-text-secondary">{esHoy ? 'Esta noche' : 'Noche'}</span>
+                    <span className="block text-sm font-semibold capitalize text-text-primary">{labelNoche(tablero.fecha)}</span>
+                  </span>
+                </Calendario>
+              ) : (
+                <span className="min-w-[150px] text-center text-sm">—</span>
+              )}
               <button
                 onClick={() => tablero && setFecha(sumarDias(tablero.fecha, 1))}
                 disabled={esHoy}

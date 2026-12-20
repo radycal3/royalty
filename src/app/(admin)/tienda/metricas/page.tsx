@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { MessageCircle } from 'lucide-react';
+import { CalendarDays, MessageCircle } from 'lucide-react';
+import Calendario from '@/components/ui/Calendario';
 import { Card, PageHeader, Skeleton, StatCard } from '@/components/ui';
 import { formatPesos, linkWhatsApp } from '@/lib/tienda/calculo';
+import { pedidosPorNoche } from '../pedidos/actions';
 import { obtenerMetricas, type Metricas } from './actions';
 import VentasPorCanal from './VentasPorCanal';
 
@@ -261,29 +263,22 @@ export default function MetricasTiendaPage() {
                 </button>
               ))}
             </div>
-            <input
-              type="date"
-              value={desde}
-              max={hasta}
-              onChange={(e) => {
-                setRango('custom');
-                setDesde(e.target.value);
-              }}
-              className="rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs"
-              aria-label="Desde"
-            />
-            <input
-              type="date"
-              value={hasta}
-              min={desde}
+            <Calendario
+              modo="rango"
+              desde={desde}
+              hasta={hasta}
               max={hoy}
-              onChange={(e) => {
+              contar={pedidosPorNoche}
+              onElegir={(d, h) => {
                 setRango('custom');
-                setHasta(e.target.value);
+                setDesde(d);
+                setHasta(h);
               }}
-              className="rounded-xl border border-border bg-surface px-2.5 py-1.5 text-xs"
-              aria-label="Hasta"
-            />
+              className={`flex items-center gap-2 rounded-xl border bg-surface px-3 py-2.5 text-xs font-semibold text-text-primary hover:border-gold ${rango === 'custom' ? 'border-ink' : 'border-border'}`}
+            >
+              <CalendarDays className="h-4 w-4 text-gold-dark" />
+              {desde === hasta ? fmtFecha(desde) : `${fmtFecha(desde)} al ${fmtFecha(hasta)}`}
+            </Calendario>
           </div>
         }
       />
